@@ -61,6 +61,13 @@
         <!-- The splash art is transparent: this colour fills the whole screen behind it. -->
         <uap:SplashScreen Image="Assets\SplashScreen.png" BackgroundColor="#000000" />
       </uap:VisualElements>
+      <Extensions>
+        <!-- Launch links for frontends: jadyx:?game=<full path>&launchOnExit=<uri>
+             (see src/jadyx/app/link_launch.h). -->
+        <uap:Extension Category="windows.protocol">
+          <uap:Protocol Name="jadyx" />
+        </uap:Extension>
+      </Extensions>
     </Application>
   </Applications>
 
