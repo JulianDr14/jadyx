@@ -18,6 +18,7 @@
 #include <objbase.h>
 
 #include "audio_core/common/common.h"
+#include "audio_core/sink/default_output_watch.h"
 #include "audio_core/sink/null_sink.h"
 #include "audio_core/sink/realtime_pacer.h"
 #include "audio_core/sink/sink_stream.h"
@@ -34,6 +35,11 @@ constexpr u32 SlotFrames = TargetSampleCount * 4;
 constexpr u32 MaxStreamChannels = Surround::GameChannels;
 /// KSDATAFORMAT_SUBTYPE_PCM, spelled out so the sink needs no ksmedia.h.
 constexpr GUID PcmSubFormat{0x00000001, 0x0000, 0x0010, {0x80, 0x00, 0x00, 0xaa, 0x00, 0x38, 0x9b, 0x71}};
+/// A burst of output changes (headset plugged in) settles before the engine is rebuilt once.
+constexpr auto RebuildSettle = std::chrono::milliseconds{250};
+/// A failed rebuild (no output yet) retries on this timer, then waits for the next change.
+constexpr auto RebuildRetryDelay = std::chrono::milliseconds{500};
+constexpr u32 MaxRebuildRetries = 20;
 
 /// The console's output layout, asked once per process with a throwaway engine: the games must be
 /// told their channel count before the first output stream (and the real engine) exists.
@@ -94,30 +100,7 @@ public:
         device_channels = sink.GetDeviceChannels();
 
         if (sink.IsAvailable()) {
-            // Switch order (FL FR FC LFE BL BR) is the WAVE order, so samples go out untouched;
-            // the engine's output matrix (mixed in XAudio2, no per-sample work here) places them.
-            const bool surround = device_channels == Surround::GameChannels;
-            WAVEFORMATEXTENSIBLE format{};
-            format.Format.wFormatTag = WAVE_FORMAT_EXTENSIBLE;
-            format.Format.nChannels = static_cast<WORD>(device_channels);
-            format.Format.nSamplesPerSec = TargetSampleRate;
-            format.Format.nBlockAlign = static_cast<WORD>(device_channels * sizeof(s16));
-            format.Format.nAvgBytesPerSec = TargetSampleRate * format.Format.nBlockAlign;
-            format.Format.wBitsPerSample = 16;
-            format.Format.cbSize = sizeof(WAVEFORMATEXTENSIBLE) - sizeof(WAVEFORMATEX);
-            format.Samples.wValidBitsPerSample = 16;
-            format.dwChannelMask = surround ? Surround::Mask5Point1 : Surround::MaskStereo;
-            format.SubFormat = PcmSubFormat;
-            HRESULT result = sink.Engine()->CreateSourceVoice(
-                &source_voice, &format.Format, XAUDIO2_VOICE_NOSRC | XAUDIO2_VOICE_NOPITCH, 1.0F,
-                &callback);
-            if (SUCCEEDED(result) && surround) {
-                result = sink.RouteGameSurround(*source_voice);
-                if (FAILED(result)) {
-                    source_voice->DestroyVoice();
-                    source_voice = nullptr;
-                }
-            }
+            const HRESULT result = CreateVoice();
             if (FAILED(result)) {
                 failure_result = result;
                 failure_reported = true;
@@ -203,6 +186,44 @@ public:
         wake_cv.notify_all();
     }
 
+    /// Sink-only, under the sink's mutex, before its engine goes away: the voice is destroyed and
+    /// the stream keeps the guest's clock with timed silence until Reattach.
+    void DetachVoice() {
+        std::scoped_lock lock{voice_mutex};
+        StreamState expected = state.load();
+        while (expected != StreamState::Finalizing && expected != StreamState::Failed &&
+               !state.compare_exchange_weak(expected, StreamState::Failed)) {
+        }
+        failure_reported = true; // The sink logs the output change once for every stream.
+        RetireVoiceLocked();
+        wake_cv.notify_all();
+    }
+
+    /// Sink-only, under the sink's mutex, once its new engine is ready.
+    void Reattach() {
+        std::scoped_lock lock{voice_mutex};
+        if (state == StreamState::Finalizing || source_voice != nullptr) {
+            return;
+        }
+        const HRESULT result = CreateVoice();
+        if (FAILED(result)) {
+            failure_result = result;
+            LOG_ERROR(Audio_Sink,
+                      "XAudio2: new source voice failed for '{}' (HRESULT {:#010x}); keeping "
+                      "timed silent output",
+                      name, static_cast<u32>(result));
+            return;
+        }
+        free_slots.store(AllSlotsMask, std::memory_order_release);
+        voice_started = false;
+        failure_result = S_OK;
+        failure_reported = false;
+        // Running while paused is fine: the worker waits on `paused`, and Start resumes it.
+        StreamState expected = StreamState::Failed;
+        state.compare_exchange_strong(expected, StreamState::Running);
+        wake_cv.notify_all();
+    }
+
     void BeginCheckpoint() {
         std::unique_lock lock{wake_mutex};
         if (checkpoint_requested || state == StreamState::Finalizing) {
@@ -252,6 +273,35 @@ private:
         XAudio2SinkStream& owner;
     };
 
+    /// Callers hold voice_mutex, or own the stream before its worker starts.
+    HRESULT CreateVoice() {
+        // Switch order (FL FR FC LFE BL BR) is the WAVE order, so samples go out untouched;
+        // the engine's output matrix (mixed in XAudio2, no per-sample work here) places them.
+        const bool surround = device_channels == Surround::GameChannels;
+        WAVEFORMATEXTENSIBLE format{};
+        format.Format.wFormatTag = WAVE_FORMAT_EXTENSIBLE;
+        format.Format.nChannels = static_cast<WORD>(device_channels);
+        format.Format.nSamplesPerSec = TargetSampleRate;
+        format.Format.nBlockAlign = static_cast<WORD>(device_channels * sizeof(s16));
+        format.Format.nAvgBytesPerSec = TargetSampleRate * format.Format.nBlockAlign;
+        format.Format.wBitsPerSample = 16;
+        format.Format.cbSize = sizeof(WAVEFORMATEXTENSIBLE) - sizeof(WAVEFORMATEX);
+        format.Samples.wValidBitsPerSample = 16;
+        format.dwChannelMask = surround ? Surround::Mask5Point1 : Surround::MaskStereo;
+        format.SubFormat = PcmSubFormat;
+        HRESULT result = sink.Engine()->CreateSourceVoice(
+            &source_voice, &format.Format, XAUDIO2_VOICE_NOSRC | XAUDIO2_VOICE_NOPITCH, 1.0F,
+            &callback);
+        if (SUCCEEDED(result) && surround) {
+            result = sink.RouteGameSurround(*source_voice);
+            if (FAILED(result)) {
+                source_voice->DestroyVoice();
+                source_voice = nullptr;
+            }
+        }
+        return result;
+    }
+
     /// Samples of one slot in use: slots are sized for 5.1 so no stream ever allocates.
     std::size_t SlotSamples() const {
         return std::size_t{SlotFrames} * device_channels;
@@ -289,6 +339,10 @@ private:
 
     void RetireVoice() {
         std::scoped_lock lock{voice_mutex};
+        RetireVoiceLocked();
+    }
+
+    void RetireVoiceLocked() {
         if (source_voice == nullptr) {
             return;
         }
@@ -384,16 +438,26 @@ private:
                 break;
             }
             if (state == StreamState::Failed || !sink.IsAvailable()) {
-                if (state != StreamState::Failed) {
-                    Fail(sink.FailureResult(), "audio engine");
-                } else if (!failure_reported.exchange(true, std::memory_order_acq_rel)) {
+                {
+                    // Under voice_mutex so a Reattach that already happened is seen: without it
+                    // a stale "engine down" could fail and retire the brand-new voice.
+                    std::scoped_lock lock{voice_mutex};
+                    if (state != StreamState::Failed && state != StreamState::Finalizing &&
+                        !sink.IsAvailable()) {
+                        Fail(sink.FailureResult(), "audio engine");
+                    }
+                    if (state != StreamState::Failed) {
+                        continue;
+                    }
+                    RetireVoiceLocked();
+                }
+                if (!failure_reported.exchange(true, std::memory_order_acq_rel)) {
                     const HRESULT result = failure_result.load(std::memory_order_relaxed);
                     LOG_ERROR(Audio_Sink,
                               "XAudio2: source voice callback failed for '{}' (HRESULT {:#010x}); "
                               "using timed silent output",
                               name, static_cast<u32>(result));
                 }
-                RetireVoice();
                 RunFallback(stop_token);
                 MaybeLogProfile(next_profile);
                 continue;
@@ -518,6 +582,7 @@ void XAudio2Sink::EndCheckpoint() noexcept {
             failed = true;
             LOG_ERROR(Audio_Sink, "XAudio2: resume after Pulse failed (HRESULT {:#010x})",
                       static_cast<u32>(result));
+            RequestRebuild();
         }
     }
     for (const auto& stream : sink_streams) {
@@ -539,8 +604,11 @@ u32 GetXAudio2Latency() {
 }
 
 void XAudio2Sink::EngineCallback::OnCriticalError(const HRESULT error) {
+    // The output went away (headset pulled out, output switched): streams fall back to timed
+    // silence at once, and the recovery thread moves them to a new engine.
     last_error.store(error, std::memory_order_relaxed);
-    failed.store(true, std::memory_order_release);
+    owner.failed.store(true, std::memory_order_release);
+    owner.RequestRebuild();
 }
 
 XAudio2Sink::XAudio2Sink(std::string_view) {
@@ -577,35 +645,45 @@ bool XAudio2Sink::Initialize() {
                   static_cast<u32>(com_result));
     }
 
+    const bool ready = CreateOutput(true);
+    // Even without an output now, a later one (headset plugged in) brings the games' sound back.
+    output_watch = std::make_unique<DefaultOutputWatch>([this] { RequestRebuild(); });
+    recovery_thread = std::jthread{[this](std::stop_token stop_token) { RecoveryLoop(stop_token); }};
+    return ready;
+}
+
+bool XAudio2Sink::CreateOutput(const bool first) {
     HRESULT result = XAudio2Create(engine.GetAddressOf(), 0, XAUDIO2_DEFAULT_PROCESSOR);
     if (FAILED(result)) {
-        failed = true;
         LOG_ERROR(Audio_Sink,
                   "XAudio2Create failed (HRESULT {:#010x}); using timed silent output",
                   static_cast<u32>(result));
+        DestroyOutput();
         return false;
     }
+    engine_callback.last_error.store(S_OK, std::memory_order_relaxed);
     result = engine->RegisterForCallbacks(&engine_callback);
     if (FAILED(result)) {
-        failed = true;
         LOG_ERROR(Audio_Sink,
                   "XAudio2 RegisterForCallbacks failed (HRESULT {:#010x}); using timed silent "
                   "output",
                   static_cast<u32>(result));
+        DestroyOutput();
         return false;
     }
     callback_registered = true;
     // Stereo keeps the two-channel master it always had; 5.1 mixes into the console's own layout.
+    // nullptr is the default output as it is now: a new one needs a new mastering voice.
     const bool surround = device_channels == Surround::GameChannels;
     result = engine->CreateMasteringVoice(
         &mastering_voice, surround ? XAUDIO2_DEFAULT_CHANNELS : Surround::StereoChannels,
         TargetSampleRate, 0, nullptr, nullptr, AudioCategory_GameMedia);
     if (FAILED(result)) {
-        failed = true;
         LOG_ERROR(Audio_Sink,
                   "XAudio2 CreateMasteringVoice failed (HRESULT {:#010x}); using timed silent "
                   "output",
                   static_cast<u32>(result));
+        DestroyOutput();
         return false;
     }
 
@@ -616,8 +694,28 @@ bool XAudio2Sink::Initialize() {
         mask = 0;
     }
     if (surround && details.InputChannels > Surround::MaxOutputChannels) {
-        // No matrix that wide: stereo streams (the guest downmixes) instead of silent ones.
-        device_channels = Surround::StereoChannels;
+        if (first) {
+            // No matrix that wide: stereo streams (the guest downmixes) instead of silent ones.
+            device_channels = Surround::StereoChannels;
+        } else {
+            // The streams are already 5.1: mix them into a stereo master instead.
+            mastering_voice->DestroyVoice();
+            mastering_voice = nullptr;
+            result = engine->CreateMasteringVoice(&mastering_voice, Surround::StereoChannels,
+                                                  TargetSampleRate, 0, nullptr, nullptr,
+                                                  AudioCategory_GameMedia);
+            if (FAILED(result)) {
+                LOG_ERROR(Audio_Sink,
+                          "XAudio2 stereo CreateMasteringVoice failed (HRESULT {:#010x}); using "
+                          "timed silent output",
+                          static_cast<u32>(result));
+                DestroyOutput();
+                return false;
+            }
+            mastering_voice->GetVoiceDetails(&details);
+            mask = 0;
+            output_layout = Surround::MapGameSurround(details.InputChannels, 0);
+        }
     } else if (surround) {
         // The layout is fixed for the engine's life, so every stream reuses this matrix.
         output_layout = Surround::MapGameSurround(details.InputChannels, static_cast<u32>(mask));
@@ -630,20 +728,108 @@ bool XAudio2Sink::Initialize() {
              device_channels == Surround::GameChannels ? "5.1" : "stereo", details.InputChannels,
              static_cast<u32>(mask), SlotCount, SlotFrames,
              SlotCount * SlotFrames * 1000 / TargetSampleRate);
+    failed.store(false, std::memory_order_release);
     return true;
 }
 
-void XAudio2Sink::Shutdown() {
-    CloseStreams();
+void XAudio2Sink::DestroyOutput() {
+    failed.store(true, std::memory_order_release);
     if (engine != nullptr && callback_registered) {
         engine->UnregisterForCallbacks(&engine_callback);
-        callback_registered = false;
     }
+    callback_registered = false;
     if (mastering_voice != nullptr) {
         mastering_voice->DestroyVoice();
         mastering_voice = nullptr;
     }
     engine.Reset();
+}
+
+bool XAudio2Sink::Rebuild() {
+    std::scoped_lock lock{mutex};
+    if (checkpoint_active) {
+        return false; // Pulse owns the engine right now; the retry timer comes back.
+    }
+    // Every source voice goes before its engine; the streams keep the guest's clock meanwhile.
+    failed.store(true, std::memory_order_release);
+    for (const auto& stream : sink_streams) {
+        if (stream->GetStreamType() != StreamType::In) {
+            static_cast<XAudio2SinkStream&>(*stream).DetachVoice();
+        }
+    }
+    DestroyOutput();
+    if (!CreateOutput(false)) {
+        return false;
+    }
+    u32 reattached{};
+    for (const auto& stream : sink_streams) {
+        if (stream->GetStreamType() != StreamType::In) {
+            static_cast<XAudio2SinkStream&>(*stream).Reattach();
+            ++reattached;
+        }
+    }
+    LOG_INFO(Service_Audio, "XAudio2: output reopened on the current default ({} streams)",
+             reattached);
+    return true;
+}
+
+void XAudio2Sink::RequestRebuild() noexcept {
+    {
+        std::scoped_lock lock{recovery_mutex};
+        rebuild_requested = true;
+    }
+    recovery_cv.notify_all();
+}
+
+void XAudio2Sink::RecoveryLoop(std::stop_token stop_token) {
+    Common::SetCurrentThreadName("XAudio2Recovery");
+    const HRESULT com_result = CoInitializeEx(nullptr, COINIT_MULTITHREADED);
+    u32 retries{};
+    while (!stop_token.stop_requested()) {
+        {
+            std::unique_lock lock{recovery_mutex};
+            const auto requested = [this] { return rebuild_requested; };
+            if (retries == 0) {
+                recovery_cv.wait(lock, stop_token, requested);
+            } else {
+                recovery_cv.wait_for(lock, stop_token, RebuildRetryDelay, requested);
+            }
+            if (stop_token.stop_requested()) {
+                break;
+            }
+            // One rebuild for a burst: plugging a headset in can change the output twice.
+            recovery_cv.wait_for(lock, stop_token, RebuildSettle, [] { return false; });
+            if (stop_token.stop_requested()) {
+                break;
+            }
+            rebuild_requested = false;
+        }
+        if (Rebuild()) {
+            retries = 0;
+        } else if (++retries > MaxRebuildRetries) {
+            LOG_ERROR(Audio_Sink,
+                      "XAudio2: no output after {} attempts; silent until the output changes",
+                      MaxRebuildRetries);
+            retries = 0;
+        }
+    }
+    if (SUCCEEDED(com_result)) {
+        CoUninitialize();
+    }
+}
+
+void XAudio2Sink::Shutdown() {
+    // Recovery first: it is the only other thread that touches the engine.
+    if (recovery_thread.joinable()) {
+        recovery_thread.request_stop();
+        recovery_thread.join();
+    }
+    output_watch.reset();
+    CloseStreams();
+    {
+        std::scoped_lock lock{mutex};
+        DestroyOutput();
+    }
     if (com_initialized && com_thread_id == GetCurrentThreadId()) {
         CoUninitialize();
         com_initialized = false;
@@ -709,7 +895,8 @@ void XAudio2Sink::SetSystemVolume(const f32 volume) {
 }
 
 bool XAudio2Sink::IsAvailable() const noexcept {
-    return engine != nullptr && mastering_voice != nullptr && !failed.load(std::memory_order_acquire);
+    // Stream workers call this without the sink's mutex: only the atomic, never the pointers.
+    return !failed.load(std::memory_order_acquire);
 }
 
 HRESULT XAudio2Sink::FailureResult() const noexcept {
@@ -725,7 +912,12 @@ void XAudio2Sink::LogPerformance(const std::string_view stream_name, const u64 s
                                  const u64 completed_, const u64 submit_failures_,
                                  const u64 starvations_, const u32 min_depth_,
                                  const u32 max_depth_) {
-    if (!profile_enabled.load(std::memory_order_relaxed) || engine == nullptr) {
+    if (!profile_enabled.load(std::memory_order_relaxed)) {
+        return;
+    }
+    // try_lock: a stream closed under the mutex joins this worker, and a rebuild may hold it.
+    std::unique_lock lock{mutex, std::try_to_lock};
+    if (!lock.owns_lock() || engine == nullptr) {
         return;
     }
     XAUDIO2_PERFORMANCE_DATA performance{};
