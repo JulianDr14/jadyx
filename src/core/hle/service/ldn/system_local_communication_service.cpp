@@ -4,6 +4,7 @@
 #include "common/logging.h"
 #include "core/hle/kernel/k_event.h"
 #include "core/hle/service/cmif_serialization.h"
+#include "core/hle/service/ldn/ldn_results.h"
 #include "core/hle/service/ldn/system_local_communication_service.h"
 
 namespace Service::LDN {
@@ -24,7 +25,7 @@ ISystemLocalCommunicationService::ISystemLocalCommunicationService(Core::System&
             {102, nullptr, "Scan"},
             {103, nullptr, "ScanPrivate"},
             {104, nullptr, "SetWirelessControllerRestriction"},
-            {200, nullptr, "OpenAccessPoint"},
+            {200, C<&ISystemLocalCommunicationService::OpenAccessPoint>, "OpenAccessPoint"},
             {201, nullptr, "CloseAccessPoint"},
             {202, nullptr, "CreateNetwork"},
             {203, nullptr, "CreateNetworkPrivate"},
@@ -64,6 +65,13 @@ Result ISystemLocalCommunicationService::AttachStateChangeEvent(
     LOG_DEBUG(Service_LDN, "called");
     *out_event = &state_change_event->GetReadableEvent();
     R_SUCCEED();
+}
+
+// The system interface has no LAN discovery behind it, so its state stays None and opening an
+// access point fails the same way LANDiscovery::OpenAccessPoint does in that state.
+Result ISystemLocalCommunicationService::OpenAccessPoint() {
+    LOG_DEBUG(Service_LDN, "called, no local network on the system interface");
+    R_THROW(ResultBadState);
 }
 
 Result ISystemLocalCommunicationService::InitializeSystem2() {

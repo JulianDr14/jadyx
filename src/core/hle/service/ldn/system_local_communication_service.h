@@ -26,6 +26,7 @@ public:
 
 private:
     Result AttachStateChangeEvent(OutCopyHandle<Kernel::KReadableEvent> out_event);
+    Result OpenAccessPoint();
     Result InitializeSystem2();
 
     KernelHelpers::ServiceContext service_context;
