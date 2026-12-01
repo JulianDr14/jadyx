@@ -4,6 +4,7 @@
 
 #include "core/core.h"
 #include "core/hle/service/filesystem/filesystem.h"
+#include "jadyx/app/link_launch.h"
 
 namespace Jadyx {
 using I18n::Tr;
@@ -260,15 +261,27 @@ void LibrarySession::FinishScan() {
 void LibrarySession::AutoPick() {
     if (!app_mode && !auto_pick.empty() && !configuration.open && !loading && !picker && !validation.valid()) {
         if (auto_pick_at == std::chrono::steady_clock::time_point{})
-            auto_pick_at = std::chrono::steady_clock::now() + std::chrono::seconds{2};
+            auto_pick_at = std::chrono::steady_clock::now() + std::chrono::seconds{auto_pick_now ? 0 : 2};
         if (std::chrono::steady_clock::now() >= auto_pick_at) {
-            for (size_t i = 0; i < scan.entries.size(); ++i) {
+            bool found = false;
+            for (size_t i = 0; i < scan.entries.size() && !found; ++i) {
+                const auto& launch_path = scan.entries[i].launch_path;
                 const auto path = scan.entries[i].relative_path.u8string();
-                if (scan.entries[i].launch_path == auto_pick ||
-                    (!IsStoragePath(scan.entries[i].launch_path) &&
-                     std::string_view{reinterpret_cast<const char*>(path.data()), path.size()} == auto_pick)) {
-                    selected = i; settings = false; actions |= Play;
+                if (launch_path == auto_pick ||
+                    (!IsStoragePath(launch_path) &&
+                     (std::string_view{reinterpret_cast<const char*>(path.data()), path.size()} == auto_pick ||
+                      // A link names a full path: internal games match it whatever its case or slashes.
+                      (auto_pick_now && SameLaunchPath(launch_path, auto_pick))))) {
+                    selected = i; settings = false; actions |= Play; found = true;
                 }
+            }
+            if (auto_pick_now) {
+                if (!found) {
+                    LOG_WARNING(Frontend, "Library: the game a jadyx: link asked for is not in the library: {}", auto_pick);
+                    notice = Tr(T::LinkGameNotFound);
+                    dirty = true;
+                }
+                auto_pick = {};
             }
         }
     }

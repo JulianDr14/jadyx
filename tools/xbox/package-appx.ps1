@@ -232,7 +232,9 @@ if ($Canary) {
     $mf.Package.Identity.Name = "Jadyx.Canary"
     $mf.Package.Properties.DisplayName = "Jadyx Canary"
     $mf.Package.Applications.Application.VisualElements.DisplayName = "Jadyx Canary"
-    Write-Host "identity : Jadyx.Canary (installs next to Jadyx)"
+    # Its own launch links, so a jadyx: link never asks which of the two apps opens it.
+    $mf.Package.Applications.Application.Extensions.Extension.Protocol.Name = "jadyx-canary"
+    Write-Host "identity : Jadyx.Canary (installs next to Jadyx, links jadyx-canary:)"
 }
 if ($Version -or $Canary) {
     if ($Version) { $mf.Package.Identity.Version = $Version }

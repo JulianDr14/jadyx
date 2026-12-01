@@ -1223,5 +1223,6 @@ const Catalog EnglishCatalog = MakeCatalog({
     {Text::NxLaunchDisabled, L"Nextendo has online for this game paused."},
     {Text::NxLaunchNeedsUpdate, L"This game needs a newer Jadyx to play on Nextendo."},
     {Text::NxLaunchNotListed, L"This game is not in the Nextendo catalog."},
+    {Text::LinkGameNotFound, L"The game another app asked for is not in the library. Add its folder in Jadyx and try again."},
 });
 } // namespace Jadyx::I18n

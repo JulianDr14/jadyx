@@ -8,6 +8,7 @@
 #include <array>
 #include <atomic>
 #include <cstring>
+#include <cwctype>
 #include <mutex>
 #include <thread>
 #include <windows.h>
@@ -461,6 +462,38 @@ LibraryScan ScanExternalGameFolders(std::stop_token stop) {
         if (result.limited) break;
     }
     return result;
+}
+
+std::optional<std::string> StoragePathForHostPath(std::wstring_view host_path) {
+    EnsureStorageApartment();
+    const auto lower = [](std::wstring text) {
+        for (auto& c : text) c = c == L'/' ? L'\\' : static_cast<wchar_t>(towlower(c));
+        return text;
+    };
+    const std::wstring wanted = lower(std::wstring{host_path});
+    auto list = StorageApplicationPermissions::FutureAccessList();
+    for (const auto& entry : list.Entries()) {
+        const auto token = winrt::to_string(entry.Token);
+        if (!IsGameToken(token)) continue;
+        // Metadata is the folder's path as it was added; a reconnected drive keeps its letter.
+        std::wstring folder{entry.Metadata};
+        if (folder.empty()) {
+            try { folder = std::wstring{list.GetFolderAsync(entry.Token).get().Path()}; }
+            catch (const winrt::hresult_error&) { continue; }
+        }
+        folder = lower(std::move(folder));
+        while (!folder.empty() && folder.back() == L'\\') folder.pop_back();
+        if (folder.empty() || wanted.size() <= folder.size() + 1 || !wanted.starts_with(folder) ||
+            wanted[folder.size()] != L'\\')
+            continue;
+        // The relative part keeps its original case: the folder lookups are by name.
+        std::wstring relative{host_path.substr(folder.size() + 1)};
+        std::replace(relative.begin(), relative.end(), L'\\', L'/');
+        const std::string utf8 = winrt::to_string(relative);
+        if (!ValidStorageRelative(utf8)) return std::nullopt;
+        return MakeStoragePath(token, utf8);
+    }
+    return std::nullopt;
 }
 
 FileSys::VirtualFilesystem MakeUwpFilesystem() { return std::make_shared<UwpFilesystem>(); }

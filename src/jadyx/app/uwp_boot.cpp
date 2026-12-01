@@ -21,6 +21,7 @@
 
 #include <windows.h> // OutputDebugStringA/W + ::Sleep (sets the target-arch macros winnt.h needs)
 
+#include <winrt/Windows.ApplicationModel.Activation.h>
 #include <winrt/Windows.ApplicationModel.Core.h>
 #include <winrt/Windows.ApplicationModel.h>
 #include <winrt/Windows.Devices.Input.h>
@@ -43,6 +44,7 @@
 #include "jadyx/app/boot_diag.h"
 #include "jadyx/app/boot_session.h"
 #include "jadyx/app/boot_state.h"
+#include "jadyx/app/link_launch.h"
 #include "jadyx/app/user_data_seed.h"
 #include "jadyx/i18n/localization.h"
 #include "jadyx/input/keyboard_bindings.h"
@@ -250,12 +252,15 @@ Jadyx::BootSurface ChooseGameSurface(const Jadyx::BootSurface& surface, const Ja
 
 /// Reads boot.cfg, shows the library when it asks for one and sizes the game's swapchain. False
 /// when the app ends here.
+/// A non-empty link_pick (a jadyx: link's game, first session only) opens the library and starts
+/// that game as soon as it is found.
 bool ChooseLaunch(const Jadyx::BootSurface& surface, u32 session, std::string& library_error,
-                  bool& library_active, LaunchChoice& choice) {
+                  bool& library_active, LaunchChoice& choice, std::string_view link_pick = {}) {
     try {
         const auto install = std::filesystem::path{
             Windows::ApplicationModel::Package::Current().InstalledLocation().Path().c_str()};
-        const LaunchConfig cfg = ReadLaunchConfig(install);
+        LaunchConfig cfg = ReadLaunchConfig(install);
+        if (!link_pick.empty()) cfg.show_library = true;
         choice.show_library = cfg.show_library;
 
         // boot.cfg output=4k / output=1080p force a size on the library and the game, for
@@ -275,10 +280,12 @@ bool ChooseLaunch(const Jadyx::BootSurface& surface, u32 session, std::string& l
             const auto local = std::filesystem::path{
                 Windows::Storage::ApplicationData::Current().LocalFolder().Path().c_str()};
             WriteDiag("library: scanning LocalState/games; waiting for user selection");
+            const std::string_view pick = !link_pick.empty() ? link_pick
+                : session <= 2 && library_error.empty()     ? std::string_view{cfg.library_pick}
+                                                            : std::string_view{};
             choice.library_game = Jadyx::ShowGameLibrary(surface.core_window, library_surface.width,
                 library_surface.height, local / L"games", [install, local] { SeedUserData(install, local); },
-                session <= 2 && library_error.empty() ? std::string_view{cfg.library_pick} : std::string_view{},
-                library_error, &choice.library_program_id);
+                pick, library_error, &choice.library_program_id, !link_pick.empty());
             library_active = false;
             if (!choice.library_game) {
                 WriteDiag("library: closed by user");
@@ -485,7 +492,28 @@ struct BootView : implements<BootView, IFrameworkViewSource, IFrameworkView> {
     }
 
 
-    void Initialize(CoreApplicationView const&) {}
+    void Initialize(CoreApplicationView const& view) {
+        view.Activated({this, &BootView::OnActivated});
+    }
+
+    /// The launch itself and any later one while the app runs. Only the first can carry a link:
+    /// a link that arrives while Jadyx is already open is ignored.
+    void OnActivated(CoreApplicationView const&,
+                     Windows::ApplicationModel::Activation::IActivatedEventArgs const& args) {
+        using Windows::ApplicationModel::Activation::ActivationKind;
+        using Windows::ApplicationModel::Activation::ProtocolActivatedEventArgs;
+        const bool first = !m_activated;
+        m_activated = true;
+        if (args.Kind() != ActivationKind::Protocol) return;
+        const auto uri = args.as<ProtocolActivatedEventArgs>().Uri();
+        if (!first) {
+            WriteDiag("link: ignored, Jadyx is already open");
+            return;
+        }
+        m_link = Jadyx::ParseLaunchLink(uri ? std::wstring_view{uri.RawUri()} : std::wstring_view{});
+        WriteDiag(m_link ? "link: game requested" + std::string{m_link->on_exit.empty() ? "" : ", returns on exit"}
+                         : std::string{"link: no game in it"});
+    }
     void SetWindow(CoreWindow const& window) {
         m_window = window;
     }
@@ -550,6 +578,19 @@ struct BootView : implements<BootView, IFrameworkViewSource, IFrameworkView> {
             WriteDiag("input: no mouse motion events: " + winrt::to_string(e.message()));
         }
 
+        // The launch's own Activated comes through the dispatcher: wait for it, since it may
+        // carry a jadyx: link that picks the game.
+        for (const ULONGLONG give_up = GetTickCount64() + 3'000; !m_activated && GetTickCount64() < give_up;) {
+            window.Dispatcher().ProcessEvents(CoreProcessEventsOption::ProcessAllIfPresent);
+            if (!m_activated) ::Sleep(10);
+        }
+        std::string link_pick;
+        if (m_link) {
+            // The folder lookup blocks on WinRT calls, which this single-threaded UI thread cannot.
+            std::thread{[&] { link_pick = Jadyx::LaunchPathForLink(*m_link); }}.join();
+            WriteDiag("link: library pick " + link_pick);
+        }
+
         const Jadyx::BootSurface surface = ReadWindowSurface(m_window);
         // Nextendo's account keeps itself signed in in the background; it stops with the app.
         Jadyx::Network::Nextendo::StartWorker();
@@ -564,7 +605,12 @@ struct BootView : implements<BootView, IFrameworkViewSource, IFrameworkView> {
         std::string library_error;
         for (u32 session = 1;; ++session) {
             LaunchChoice choice;
-            if (!ChooseLaunch(surface, session, library_error, library_active, choice)) return;
+            const std::string_view pick = session == 1 ? std::string_view{link_pick} : std::string_view{};
+            if (!ChooseLaunch(surface, session, library_error, library_active, choice, pick)) return;
+            // Leaving the link's game goes back to the app that sent it; a game the player chose
+            // in the library afterwards does not.
+            const bool returns_on_exit = !pick.empty() && m_link && !m_link->on_exit.empty() &&
+                                         choice.library_game && Jadyx::SameLaunchPath(*choice.library_game, pick);
 
             std::atomic<bool> done{false};
             std::atomic<int> boot_status{0};
@@ -577,6 +623,17 @@ struct BootView : implements<BootView, IFrameworkViewSource, IFrameworkView> {
             Jadyx::ReleaseLaunchSplash();
             // DXGI unbinds the splash's swapchain from the window through this thread's events.
             window.Dispatcher().ProcessEvents(CoreProcessEventsOption::ProcessAllIfPresent);
+            if (returns_on_exit) {
+                const int status = boot_status.load();
+                if (status == Jadyx::RETURN_TO_LIBRARY || status == 0) {
+                    const bool opened = Jadyx::OpenReturnLink(m_link->on_exit);
+                    WriteDiag(opened ? "link: game closed; opened the return link and exiting"
+                                     : "link: game closed; the return link did not open, exiting");
+                    break;
+                }
+                // A game that failed to start stays here so the player can read why.
+                WriteDiag("link: the game ended with status " + std::to_string(status) + "; staying in Jadyx");
+            }
             if (choice.show_library) {
                 if (auto notice = LibraryNotice(boot_status.load())) {
                     library_error = std::move(*notice);
@@ -590,6 +647,8 @@ struct BootView : implements<BootView, IFrameworkViewSource, IFrameworkView> {
 
 private:
     CoreWindow m_window{nullptr};
+    bool m_activated = false;
+    std::optional<Jadyx::LaunchLink> m_link;
 };
 
 } // namespace

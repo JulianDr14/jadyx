@@ -21,6 +21,8 @@ add_executable(jadyx WIN32
     app/freeze_watch.cpp
     app/freeze_watch.h
     app/headless_emu_window.h
+    app/link_launch.cpp
+    app/link_launch.h
     app/session_memory.cpp
     app/session_memory.h
     app/session_menu.cpp

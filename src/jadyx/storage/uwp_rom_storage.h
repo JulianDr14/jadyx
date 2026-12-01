@@ -4,6 +4,8 @@
 
 #include <memory>
 #include <functional>
+#include <optional>
+#include <string_view>
 #include <stop_token>
 #include <string>
 #include <vector>
@@ -25,6 +27,10 @@ std::vector<StorageBrowserEntry> BrowseStorageFolder(std::string_view path, std:
 std::vector<StorageBrowserEntry> BrowseStorageFolder(std::string_view path, std::stop_token stop,
                                                      const std::function<bool(std::string_view)>& keep);
 std::uint64_t StorageFileStamp(std::string_view path);
+/// The library identity (jadyx-usb:/<token>/...) of a full host path such as E:\switch\game.nsp,
+/// when it lies inside a games folder the player added. nullopt otherwise: drive letters are
+/// never opened directly.
+std::optional<std::string> StoragePathForHostPath(std::wstring_view host_path);
 bool ConsumeStorageReadFailure();
 // Bounded preflight, run on an MTA worker before starting the guest. Reports
 // access/removal errors in the library instead of closing the application.
