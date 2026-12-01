@@ -161,7 +161,7 @@ public:
             {21, nullptr, "CreateToken"},
             {23, nullptr, "DestroyToken"},
             {25, nullptr, "QueryIsTokenValid"},
-            {26, nullptr, "ListenToMyApplicationId"},
+            {26, C<&INpnsUser::ListenToMyApplicationId>, "ListenToMyApplicationId"},
             {101, nullptr, "Suspend"},
             {102, nullptr, "Resume"},
             {103, nullptr, "GetState"},
@@ -179,6 +179,13 @@ public:
     }
 
 private:
+    // Registers the caller for push notifications addressed to its own application id. No
+    // notifications are ever delivered here, so registering is enough.
+    Result ListenToMyApplicationId() {
+        LOG_DEBUG(Service_NPNS, "(STUBBED) called");
+        R_SUCCEED();
+    }
+
     Result ListenToByName(InBuffer<BufferAttr_HipcMapAlias> name_buffer) {
         const std::string name(reinterpret_cast<const char*>(name_buffer.data()), name_buffer.size());
         LOG_DEBUG(Service_NPNS, "called, name={}", name);
