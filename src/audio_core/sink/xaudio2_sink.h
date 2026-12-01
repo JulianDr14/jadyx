@@ -4,6 +4,7 @@
 #pragma once
 
 #include <atomic>
+#include <condition_variable>
 #include <memory>
 #include <mutex>
 #include <string_view>
@@ -14,8 +15,11 @@
 
 #include "audio_core/sink/sink.h"
 #include "audio_core/sink/surround_layout.h"
+#include "common/polyfill_thread.h"
 
 namespace AudioCore::Sink {
+
+class DefaultOutputWatch;
 
 void SetXAudio2ProfileEnabled(bool enabled) noexcept;
 std::vector<std::string> ListXAudio2SinkDevices(bool capture);
@@ -49,7 +53,7 @@ public:
 private:
     class EngineCallback final : public IXAudio2EngineCallback {
     public:
-        explicit EngineCallback(std::atomic<bool>& failed_) : failed{failed_} {}
+        explicit EngineCallback(XAudio2Sink& owner_) : owner{owner_} {}
         void STDMETHODCALLTYPE OnProcessingPassStart() override {}
         void STDMETHODCALLTYPE OnProcessingPassEnd() override {}
         void STDMETHODCALLTYPE OnCriticalError(HRESULT error) override;
@@ -57,19 +61,34 @@ private:
         std::atomic<HRESULT> last_error{S_OK};
 
     private:
-        std::atomic<bool>& failed;
+        XAudio2Sink& owner;
     };
 
     bool Initialize();
     void Shutdown();
+    /// Engine, callbacks and mastering voice on the current default output; callers hold `mutex`.
+    bool CreateOutput(bool first);
+    /// Releases what CreateOutput made; every source voice must be gone. Callers hold `mutex`.
+    void DestroyOutput();
+    /// Moves every stream to a new engine on the current default output (headset plugged in or
+    /// pulled out, output lost). Streams keep a timed silent clock while no output exists.
+    bool Rebuild();
+    void RequestRebuild() noexcept;
+    void RecoveryLoop(std::stop_token stop_token);
 
     mutable std::mutex mutex;
     std::vector<SinkStreamPtr> sink_streams;
     Microsoft::WRL::ComPtr<IXAudio2> engine;
     IXAudio2MasteringVoice* mastering_voice{};
-    Surround::Matrix output_layout; ///< Set once by Initialize when the games get 5.1.
-    std::atomic<bool> failed{};
-    EngineCallback engine_callback{failed};
+    Surround::Matrix output_layout; ///< Set by CreateOutput when the games get 5.1.
+    /// True whenever no usable engine exists; stream workers read only this, never the pointers.
+    std::atomic<bool> failed{true};
+    EngineCallback engine_callback{*this};
+    std::mutex recovery_mutex;
+    std::condition_variable_any recovery_cv;
+    bool rebuild_requested{}; ///< Protected by recovery_mutex.
+    std::unique_ptr<DefaultOutputWatch> output_watch;
+    std::jthread recovery_thread;
     bool initialization_attempted{};
     bool checkpoint_active{};
     bool callback_registered{};
