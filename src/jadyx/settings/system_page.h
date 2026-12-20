@@ -11,8 +11,10 @@
 #include <optional>
 #include "jadyx/updates/updater.h"
 #include <string>
+#include <vector>
 
 #include "jadyx/i18n/localization.h"
+#include "jadyx/library/save_backup.h"
 #include "jadyx/settings/system_settings.h"
 #include "jadyx/ui/text_entry.h"
 #include "jadyx/ui/text_entry_panel.h"
@@ -35,7 +37,7 @@ constexpr bool NumericEditor(EditorPurpose purpose) {
 }
 
 struct SystemPage {
-    enum Row : std::size_t { UserName, InterfaceLanguage, GameLanguage, Region, ClockFormat, GameDate, DateYear, DateMonth, DateDay, SurroundSound, AdultMods, PerformanceStats, PulseSessions, PlayTime, OfflineMode, MiiEditor, ClearCache, Updates, RowCount };
+    enum Row : std::size_t { UserName, InterfaceLanguage, GameLanguage, Region, ClockFormat, GameDate, DateYear, DateMonth, DateDay, SurroundSound, AdultMods, PerformanceStats, PulseSessions, PlayTime, OfflineMode, SaveBackup, MiiEditor, ClearCache, Updates, RowCount };
 
     bool updates_open{};
     /// Performance statistics' own rows (StatsRows), opened from its row.
@@ -52,6 +54,10 @@ struct SystemPage {
     std::optional<TextEntry> name_editor;
     EditorPurpose editor_purpose{EditorPurpose::UserName};
     std::wstring editor_notice;
+    /// Save backup (save_backup.h): the games folders that can hold it and the chosen one's token
+    /// (empty: off). Read when the page opens; the library applies a change (SaveBackupChanged).
+    std::vector<SaveBackup::Target> save_targets;
+    std::string save_backup;
 };
 
 enum class SystemPageEffect : std::uint8_t {
@@ -62,6 +68,7 @@ enum class SystemPageEffect : std::uint8_t {
     OpenUpdates,
     ClearCache, ///< Clear the library cache.
     OpenMiiEditor, ///< Leave the library to run the firmware's Mii editor.
+    SaveBackupChanged, ///< page.save_backup changed: select it (SaveBackup::Select).
 };
 
 enum class SystemInput : std::uint8_t { Up, Down, Left, Right, Confirm, Back };
@@ -75,6 +82,16 @@ inline std::optional<std::wstring> StepUiLanguage(const std::wstring& current, b
         if (languages[i].tag == current) slot = i + 1;
     slot = (slot + (back ? count - 1 : 1)) % count;
     return slot == 0 ? std::wstring{} : std::wstring{languages[slot - 1].tag};
+}
+/// Off, then each games folder, in a loop.
+inline std::string StepSaveBackup(const std::string& current,
+                                  const std::vector<SaveBackup::Target>& targets, bool back) {
+    const std::size_t count = targets.size() + 1;
+    std::size_t slot = 0;
+    for (std::size_t i = 0; i < targets.size(); ++i)
+        if (targets[i].token == current) slot = i + 1;
+    slot = (slot + (back ? count - 1 : 1)) % count;
+    return slot == 0 ? std::string{} : targets[slot - 1].token;
 }
 } // namespace SystemPageDetail
 
@@ -183,6 +200,14 @@ inline SystemPageEffect HandleSystemInput(SystemPage& page, SystemInput input) {
     case Row::OfflineMode:
         settings.offline_mode = !settings.offline_mode;
         return SystemPageEffect::Changed;
+    case Row::SaveBackup:
+        // It needs a games folder on a drive; the hint says where to add one.
+        if (page.save_targets.empty()) {
+            page.notice = I18n::Tr(I18n::Text::SaveBackupNoFolder);
+            return SystemPageEffect::None;
+        }
+        page.save_backup = SystemPageDetail::StepSaveBackup(page.save_backup, page.save_targets, back);
+        return SystemPageEffect::SaveBackupChanged;
     case Row::Updates:
         return input == SystemInput::Confirm ? SystemPageEffect::OpenUpdates : SystemPageEffect::None;
     case Row::ClearCache:
@@ -270,6 +295,7 @@ inline I18n::Text SystemRowTitle(SystemPage::Row row) {
     case SystemPage::PulseSessions:     return Text::PulseSessions;
     case SystemPage::PlayTime:          return Text::PlayTimeTracking;
     case SystemPage::OfflineMode:       return Text::OfflineMode;
+    case SystemPage::SaveBackup:        return Text::SaveBackup;
     case SystemPage::MiiEditor:         return Text::MiiEditor;
     default:                            return Text::ClearLibraryCache;
     }
@@ -294,6 +320,7 @@ inline I18n::Text SystemRowHint(SystemPage::Row row) {
     case SystemPage::PulseSessions:     return Text::PulseSessionsHint;
     case SystemPage::PlayTime:          return Text::PlayTimeTrackingHint;
     case SystemPage::OfflineMode:       return Text::OfflineModeHint;
+    case SystemPage::SaveBackup:        return Text::SaveBackupHint;
     case SystemPage::MiiEditor:         return Text::MiiEditorHint;
     default:                            return Text::ClearLibraryCacheHint;
     }
@@ -344,6 +371,13 @@ inline std::wstring SystemRowValue(const SystemPage& page, SystemPage::Row row) 
         return std::wstring{I18n::Tr(settings.track_play_time ? Text::Yes : Text::No)};
     case SystemPage::OfflineMode:
         return std::wstring{I18n::Tr(settings.offline_mode ? Text::Yes : Text::No)};
+    case SystemPage::SaveBackup: {
+        if (page.save_backup.empty()) return std::wstring{I18n::Tr(Text::No)};
+        for (const auto& target : page.save_targets)
+            if (target.token == page.save_backup) return I18n::Format(Text::SaveBackupOn, {target.name});
+        // A folder the player removed from the library: copies wait until it is chosen again.
+        return std::wstring{I18n::Tr(Text::SaveBackupMissing)};
+    }
     default:
         return {};
     }

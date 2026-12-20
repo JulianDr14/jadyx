@@ -8,6 +8,7 @@
 #include "jadyx/app/boot_diag.h"
 #include "jadyx/input/dsu_client.h"
 #include "jadyx/input/dsu_text.h"
+#include "jadyx/library/save_backup.h"
 #include "core/file_sys/common_funcs.h"
 #include "jadyx/network/nextendo/service.h"
 #include "jadyx/network/room_ping.h"
@@ -32,6 +33,13 @@ void LibrarySession::ApplySystemEffect(SystemPageEffect effect, TimePoint now) {
             RefreshPlay(selected < scan.entries.size() ? scan.entries[selected].launch_path : std::string{});
         break;
     }
+    case SystemPageEffect::SaveBackupChanged:
+        // Turning it on copies every save that differs from its copy, in the background.
+        SaveBackup::Select(system_page.save_backup);
+        system_page.save_backup = SaveBackup::Selected();
+        system_page.notice = Tr(T::SettingsSaved);
+        system_notice_until = now + std::chrono::seconds{3};
+        break;
     case SystemPageEffect::OpenUpdates:
         system_page.updates_open = true; system_page.update_row = 0; break;
     case SystemPageEffect::ClearCache: {
@@ -314,6 +322,9 @@ void LibrarySession::OpenHomeCategory() {
         system_page.notice.clear();
         // Windows' language or region may have changed since the library opened.
         system_page.locale = DetectSystemLocale();
+        // A games folder added (or adopted for the save backup) since then.
+        system_page.save_targets = SaveBackup::Targets();
+        system_page.save_backup = SaveBackup::Selected();
         break;
     }
 }
