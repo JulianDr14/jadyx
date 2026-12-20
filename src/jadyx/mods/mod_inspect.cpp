@@ -87,7 +87,7 @@ ModContents InspectFolder(const fs::path& folder) {
         const auto romfs = Child(folder, name);
         if (romfs.empty()) continue;
         ForEachFile(romfs, [&](const fs::path&, const std::string& relative) {
-            contents.parts |= RomFs;
+            contents.parts |= relative.starts_with("skyline/plugins/") ? Plugin : RomFs;
             contents.files.push_back("romfs/" + relative);
         });
     }
@@ -122,6 +122,21 @@ ModContents InspectFolder(const fs::path& folder) {
             if (!EndsWith(relative, ".txt") || relative == "toggles.txt") return;
             contents.parts |= Cheats;
             AddBuildId(contents, ShortBuildId(relative.substr(0, relative.size() - 4)));
+        });
+    }
+    // Files for the SD card. Under ultimate/mods/<mod>/ the game file is what comes after the mod's
+    // own folder, so two mods that replace it meet; each mod's settings and code are its own.
+    if (const auto sdmc = Child(folder, "sdmc"); !sdmc.empty()) {
+        ForEachFile(sdmc, [&](const fs::path&, const std::string& relative) {
+            contents.parts |= SdCard;
+            constexpr std::string_view mods = "ultimate/mods/";
+            if (!relative.starts_with(mods)) {
+                contents.files.push_back("sdmc/" + relative);
+                return;
+            }
+            const auto slash = relative.find('/', mods.size());
+            if (slash == std::string::npos || relative.find('/', slash + 1) == std::string::npos) return;
+            contents.files.push_back("arc/" + relative.substr(slash + 1));
         });
     }
     std::sort(contents.files.begin(), contents.files.end());

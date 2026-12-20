@@ -12,7 +12,7 @@ using nlohmann::json;
 
 constexpr int SchemaVersion = 1;
 
-constexpr std::string_view SourceNames[] = {"local", "archive", "gamebanana", "cnx"};
+constexpr std::string_view SourceNames[] = {"local", "archive", "gamebanana", "cnx", "github"};
 
 std::string_view SourceName(SourceKind kind) {
     return SourceNames[static_cast<std::size_t>(kind)];

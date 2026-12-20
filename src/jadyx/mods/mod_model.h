@@ -21,6 +21,8 @@ enum ModPart : std::uint8_t {
     ExeFs = 1 << 2,    ///< Executables replaced (exefs).
     Patch = 1 << 3,    ///< Code patches for one game version (exefs/*.ips, *.pchtxt).
     Cheats = 1 << 4,   ///< Cheat lists (cheats/<build id>.txt).
+    SdCard = 1 << 5,   ///< Files the game sees on its SD card (sdmc/), such as ARCropolis' mods.
+    Plugin = 1 << 6,   ///< Code plugins (romfs/skyline/plugins/*.nro), run by a plugin loader.
 };
 
 enum class SourceKind : std::uint8_t {
@@ -28,6 +30,7 @@ enum class SourceKind : std::uint8_t {
     Archive,    ///< Installed from a .zip, .7z or .rar.
     GameBanana, ///< Downloaded from GameBanana.
     Cnx,        ///< Downloaded from the CNX index.
+    GitHub,     ///< A release of the plugin loader or of ARCropolis (mod_framework.h).
 };
 
 /// Where a mod came from: enough to tell its updates apart and to show its origin.
