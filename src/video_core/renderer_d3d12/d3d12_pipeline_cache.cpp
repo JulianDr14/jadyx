@@ -2071,9 +2071,10 @@ std::unique_ptr<GraphicsPipeline> PipelineCache::CreateGraphicsPipeline(
             fragment_helpers = {demote_return, program.info.uses_quad_shuffles,
                                 program.info.uses_derivatives};
             // A terminal discard the pass cannot rewrite stops its lanes before the derivatives
-            // of their quad neighbours: wrong mips or normals along triangle edges.
+            // of their quad neighbours: wrong mips or normals along triangle edges. Known and
+            // counted only: one game reported it from every session and buried the other errors.
             if (Shader::Optimization::IsRejected(demote_return)) {
-                BUG_TRACK_KEY(UnsupportedState, key.unique_hashes[index],
+                BUG_TRACK_KEY(Ignored, key.unique_hashes[index],
                               "PS {:016x} keeps a terminal discard return ({}): helper lanes "
                               "end before derivatives (quad_shuffles={} derivatives={})",
                               key.unique_hashes[index],

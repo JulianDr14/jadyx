@@ -706,6 +706,19 @@ Category ClassifyLog(Log::Class log_class, std::string_view file,
     if (EndsWith(file, "assert.cpp")) {
         return Category::Ignored;
     }
+    // Known warnings that nearly every session of some games logs and that never explained a bug:
+    // in the error reports they only buried the rest. Lower case: Contains lowers the text only.
+    static constexpr std::array<std::string_view, 4> known_noise{
+        "pin count imbalance detected",
+        "not all arguments in ptp are immediate",
+        "descriptor aliasing not supported, this cannot be atomic",
+        "barrier within conditional control flow",
+    };
+    if (log_class != Class::Debug &&
+        std::any_of(known_noise.begin(), known_noise.end(),
+                    [&](std::string_view noise) { return Contains(message, noise); })) {
+        return Category::Ignored;
+    }
     if (log_class == Class::Debug) {
         return Contains(message, ": unimplemented ") ? Category::Unimplemented
                                                       : Category::AssertFailed;

@@ -161,6 +161,16 @@ void TestHelpers() {
            Category::DeviceRemoved);
     assert(ClassifyLog(Class::Render, "r.cpp", "frame took long") == Category::Renderer);
     assert(ClassifyLog(Class::Service_FS, "f.cpp", "file missing") == Category::Other);
+    // Known noise never reaches the report.
+    assert(ClassifyLog(Class::Service_NVDRV, "nvmap.cpp", "Pin count imbalance detected!") ==
+           Category::Ignored);
+    assert(ClassifyLog(Class::Shader_SPIRV, "emit_spirv_image.cpp",
+                       "Not all arguments in PTP are immediate, ignoring") == Category::Ignored);
+    assert(ClassifyLog(Class::Shader_SPIRV, "emit_spirv_atomic.cpp",
+                       "Descriptor aliasing not supported, this cannot be atomic.") ==
+           Category::Ignored);
+    assert(ClassifyLog(Class::Shader, "conditional_barrier_pass.cpp",
+                       "Barrier within conditional control flow") == Category::Ignored);
 
     assert(Testing::ClassifyAssert("a.cpp:3: assert false && \"Unimplemented!\"") ==
            Category::Unimplemented);
