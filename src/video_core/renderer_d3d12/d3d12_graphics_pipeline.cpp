@@ -1746,6 +1746,12 @@ D3D12_GRAPHICS_PIPELINE_STATE_DESC GraphicsPipeline::Describe(
             desc.BlendState.RenderTarget[0].BlendEnable = FALSE; // A logic op replaces blending.
         }
         const auto format = static_cast<Tegra::RenderTargetFormat>(state.color_formats[index]);
+        // Integer targets do not blend on the guest GPU, and D3D12 rejects the whole PSO
+        // (E_INVALIDARG) when one has blending on.
+        if (format != Tegra::RenderTargetFormat::NONE &&
+            VideoCore::Surface::IsPixelFormatInteger(PixelFormatFromRenderTargetFormat(format))) {
+            desc.BlendState.RenderTarget[index].BlendEnable = FALSE;
+        }
         desc.RTVFormats[index] = DrawColorTargetFormat(
             format == Tegra::RenderTargetFormat::NONE
                 ? DXGI_FORMAT_UNKNOWN

@@ -163,6 +163,30 @@ int main() {
           !page.settings.offline_mode && SystemRowValue(page, SystemPage::OfflineMode) == L"No");
     check(HandleSystemInput(page, SystemInput::Right) == SystemPageEffect::Changed &&
           page.settings.offline_mode);
+    // Save backup: off until a games folder is chosen; without one it only says where to add it.
+    check(HandleSystemInput(page, SystemInput::Down) == SystemPageEffect::None &&
+          page.selected == SystemPage::SaveBackup && page.save_backup.empty());
+    check(SystemRowValue(page, SystemPage::SaveBackup) == L"No");
+    check(HandleSystemInput(page, SystemInput::Right) == SystemPageEffect::None &&
+          page.save_backup.empty() && !page.notice.empty());
+    page.notice.clear();
+    page.save_targets = {{"jadyx-games-a", L"Switch"}, {"jadyx-games-b", L"Juegos"}};
+    check(HandleSystemInput(page, SystemInput::Right) == SystemPageEffect::SaveBackupChanged &&
+          page.save_backup == "jadyx-games-a");
+    check(SystemRowValue(page, SystemPage::SaveBackup) == L"Sí · Switch");
+    check(HandleSystemInput(page, SystemInput::Confirm) == SystemPageEffect::SaveBackupChanged &&
+          page.save_backup == "jadyx-games-b");
+    check(HandleSystemInput(page, SystemInput::Right) == SystemPageEffect::SaveBackupChanged &&
+          page.save_backup.empty());
+    check(HandleSystemInput(page, SystemInput::Left) == SystemPageEffect::SaveBackupChanged &&
+          page.save_backup == "jadyx-games-b");
+    // A chosen folder the player then removed from the library.
+    page.save_backup = "jadyx-games-gone";
+    check(SystemRowValue(page, SystemPage::SaveBackup) == L"La carpeta ya no está en la biblioteca");
+    check(HandleSystemInput(page, SystemInput::Right) == SystemPageEffect::SaveBackupChanged &&
+          page.save_backup == "jadyx-games-a");
+    page.save_backup.clear();
+    page.save_targets.clear();
     check(HandleSystemInput(page, SystemInput::Down) == SystemPageEffect::None &&
           page.selected == SystemPage::MiiEditor);
     check(HandleSystemInput(page, SystemInput::Confirm) == SystemPageEffect::OpenMiiEditor);

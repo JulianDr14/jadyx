@@ -51,6 +51,7 @@
 #include "jadyx/input/uwp_controllers.h"
 #include "jadyx/input/uwp_input.h"
 #include "jadyx/library/game_library.h"
+#include "jadyx/library/save_backup.h"
 #include "jadyx/library/uwp_library.h"
 #include "jadyx/network/error_report.h"
 #include "jadyx/network/nextendo/service.h"
@@ -364,6 +365,12 @@ void RunBootWorker(const Jadyx::BootSurface& surface, const std::optional<std::s
     }
     ApplyProcessMemoryLimit(config.memory_limit_mib);
     // Capture any early throw to the diag file instead of a silent exit.
+    // The save backup on the player's drive (save_backup.h): a game with no save here gets its
+    // copy back before it starts, and its save is copied after it ends.
+    const bool backs_up_save = library_game && *library_game != Jadyx::MiiEditorLaunch && library_program_id != 0;
+    if (backs_up_save && Jadyx::SaveBackup::Restore(library_program_id)) {
+        WriteDiag("save backup: restored the save from the drive");
+    }
     try {
         WriteDiag("calling RunHeadlessBoot");
         int rc = Jadyx::RunHeadlessBoot(nro_path, surface, config);
@@ -383,6 +390,7 @@ void RunBootWorker(const Jadyx::BootSurface& surface, const std::optional<std::s
     } catch (...) {
         WriteDiag("unknown exception in RunHeadlessBoot");
     }
+    if (backs_up_save) Jadyx::SaveBackup::Backup(library_program_id);
     done.store(true);
 }
 
@@ -606,7 +614,13 @@ struct BootView : implements<BootView, IFrameworkViewSource, IFrameworkView> {
         for (u32 session = 1;; ++session) {
             LaunchChoice choice;
             const std::string_view pick = session == 1 ? std::string_view{link_pick} : std::string_view{};
-            if (!ChooseLaunch(surface, session, library_error, library_active, choice, pick)) return;
+            // Saves that changed since their copy on the drive (the app may have closed before it
+            // copied them): once per run, in the background.
+            if (session == 1) Jadyx::SaveBackup::StartCatchUp();
+            if (!ChooseLaunch(surface, session, library_error, library_active, choice, pick)) {
+                Jadyx::SaveBackup::StopCatchUp();
+                return;
+            }
             // Leaving the link's game goes back to the app that sent it; a game the player chose
             // in the library afterwards does not.
             const bool returns_on_exit = !pick.empty() && m_link && !m_link->on_exit.empty() &&
