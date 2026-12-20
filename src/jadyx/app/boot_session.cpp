@@ -89,6 +89,9 @@
 #include "jadyx/input/uwp_input.h"
 #include "jadyx/library/game_library.h"
 #include "jadyx/library/play_history.h"
+#include "jadyx/mods/mod_framework.h"
+#include "jadyx/mods/mod_layout.h"
+#include "jadyx/mods/mod_log.h"
 #include "jadyx/mods/mod_settings.h"
 #include "jadyx/pulse/pulse_gate.h"
 #include "jadyx/pulse/pulse_screen.h"
@@ -164,6 +167,7 @@ private:
     void WatchSentinels();
     void StartGpu();
     void PrepareGame();
+    void PreparePlugins();
     void StartGuest();
     int RunGpuFailureProbe();
     void FinishPrewarmBudget(u32 tick);
@@ -243,6 +247,7 @@ void GameSession::Shutdown() {
     if (config.gpu_failure_probe) WriteDiag("GPU recovery shutdown: input.Stop");
     input.Stop();
     Kernel::Svc::SetDebugStringObserver(nullptr); // detach before teardown
+    Mods::ModLog::Detach();
     if (load_already_shutdown) {
         WriteDiag("shutdown: failed Load already cleaned up Core; skipping Pause and second shutdown");
     } else {
@@ -262,6 +267,7 @@ void GameSession::Shutdown() {
     system.HIDCore().UnloadInputDevices();
     Common::BugTracker::RequestFlush(); // this game's summary, before the next one starts
     Jadyx::ErrorReport::GameEnded();     // its bugs go to the collector in the background
+    Mods::ModLog::Clear();
     WriteDiag("step: shutdown complete");
 }
 
@@ -377,7 +383,15 @@ std::optional<int> GameSession::LoadGuest() {
     // session kept from a program other than the first would resume into the wrong program.
     const bool started_other_program = started_by && started_by->program_index != 0;
     const bool online_play = Online::InRoom() || Network::Nextendo::ServicePreferences().use_nextendo;
-    if (config.pulse_sessions && PulseSessions::Enabled() && !mii_editor && !online_play &&
+    // Nor for a game with a plugin loader: its plugins hold sockets and patched code, and a session
+    // kept before a mod was installed would come back without it.
+    const auto mod_paths = Mods::DefaultModPaths();
+    const u64 base_title = FileSys::GetBaseTitleID(content.application);
+    const bool plugins = !mii_editor &&
+        Mods::HasPluginLoader(mod_paths.load, Common::FS::GetEdenPath(Common::FS::EdenPath::SDMCDir),
+                              Mods::TitleFolder(base_title), Mods::DisabledFolders(mod_paths, base_title));
+    if (plugins) WritePulseLog("the game runs plugins: no resume and no save this boot");
+    if (config.pulse_sessions && PulseSessions::Enabled() && !mii_editor && !online_play && !plugins &&
         !started_other_program) {
         try {
             const auto file = system.GetFilesystem()->OpenFile(nro_path, FileSys::OpenMode::Read);
@@ -538,6 +552,7 @@ void GameSession::PrepareGame() {
     input.SetGameRightStick(LoadGameRightStick(program_id));
     input.SetMotion(LoadGameMotion(program_id));
     input.SetGameRumble(LoadGameRumble(program_id));
+    if (!mii_editor) PreparePlugins();
     // The game's own offline mode over Settings > System's, before any guest code runs; boot.cfg's
     // airplane=1 wins over both.
     if (const auto offline = LoadGameOfflineMode(program_id); offline && !config.airplane_mode)
@@ -581,6 +596,23 @@ void GameSession::PrepareGame() {
                 prewarm_mib * PrewarmBudget::MiB);
             WriteDiag("step: CPU JIT profile/prewarm ready | " + MemoryReport());
         }
+    }
+}
+
+// A game with a plugin loader: its plugins' settings on the emulated SD card and their log.
+void GameSession::PreparePlugins() {
+    const u64 title = FileSys::GetBaseTitleID(program_id);
+    auto& profiles = system.GetProfileManager();
+    const auto playing = profiles.GetUser(0);
+    if (!Mods::ModLog::Start(title, playing ? playing->AsU128() : u128{})) return;
+    WriteDiag("mods: the game runs with a plugin loader, log in jadyx_mods.txt");
+    if (title != Mods::ArcropolisTitle) return;
+    const auto sd = Common::FS::GetEdenPath(Common::FS::EdenPath::SDMCDir);
+    for (std::size_t i = 0; i < Service::Account::MAX_USERS; ++i) {
+        const auto user = profiles.GetUser(i);
+        if (!user || user->IsInvalid()) continue;
+        const auto id = user->AsU128();
+        if (!Mods::PrepareArcropolis(sd, id[0], id[1])) WriteDiag("mods: ARCropolis' settings could not be written");
     }
 }
 

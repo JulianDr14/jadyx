@@ -17,6 +17,11 @@
 // category, source location, count and first message (IPv4 addresses removed). No account, no
 // console id, no file paths of the player. With them goes the session's load: memory used against
 // the app's limit and the GPU budget, and the CPU and GPU time, as averages and 10 s peaks.
+//
+// A game that ran with a plugin loader (mods/mod_log.h) always reports, even without bugs: the
+// names, archives and versions of its installed mods, and the first and last of what the loader
+// and its plugins logged (some 22 KB) with the loader's crash report. The same scrubbing applies,
+// and the player's id is left out of it.
 
 #include <cstdint>
 #include <string>
