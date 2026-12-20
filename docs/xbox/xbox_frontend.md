@@ -1098,3 +1098,31 @@ ni prueba física de mando; se deja abierto para revisión manual, sin gameplay.
   La biblioteca de esta versión arranca en PC. Captura visual no disponible:
   Computer Use devolvió FrameArrived timed out y window capture timed out tras
   recuperar la ventana y reintentar. No se certifica visualmente con esa herramienta.
+
+# Mods con cargador de plugins y ARCropolis (20 dic 2026)
+
+El gestor instala también los mods hechos para ARCropolis (un solo juego) y los plugins `.nro`.
+ARCropolis 4 ya no usa Skyline: lo carga **ozone**, que ocupa el mismo sitio (`exefs/subsdk9` y
+`exefs/main.npdm`) y busca los plugins en `romfs/skyline/plugins`.
+
+- **Reparto** (`mods/mod_layout.cpp`): `ultimate/…` va a la carpeta `sdmc/` del mod, `atmosphere/…`
+  a `romfs/` y `exefs/`, y un mod suelto (carpetas de `data.arc` en la raíz) a
+  `sdmc/ultimate/mods/<carpeta del autor>/`. En otros juegos un plugin solo se instala si ya hay un
+  cargador o el archivo lo trae.
+- **SD emulada** (`core/file_sys/sd_overlay.h`): el juego ve la tarjeta real con las carpetas
+  `sdmc/` de los mods activos encima. Nada se copia a la tarjeta, salvo lo que el juego escribe.
+  ARCropolis no elige entre dos mods que cambian el mismo fichero, así que solo se lista el del más
+  prioritario.
+- **Cargador automático** (`mods/mod_framework.h`): al instalar un mod que los necesita se descargan
+  ozone y ARCropolis de sus páginas de GitHub, en versiones fijas y con SHA-256 comprobado. No van
+  en el paquete. Salen en la lista como un mod más.
+- **Ajustes de ARCropolis**: antes de arrancar se escriben por perfil. `legacy_discovery` activa todo
+  lo que haya en su carpeta (quien activa y desactiva es el gestor) y se quita `auto_update`.
+- **Código parcheado**: `IC IVAU` llega a los JIT de todos los núcleos (`icache_broadcast=0` en
+  `boot.cfg` vuelve a lo anterior). El pre-warm no cambia.
+- **Pulse**: con cargador no se reanuda ni se guarda la sesión.
+- **Registro** (`mods/mod_log.h`): `jadyx_mods.txt` junto a los demás. El cargador lo sirve por el
+  puerto TCP 6969; el emulador se lo queda dentro (`sockets/guest_log_socket.h`), sin abrir ningún
+  puerto real y también sin conexión. El informe de errores lleva la lista de mods y un extracto.
+
+Pruebas: `tools/xbox/tests/run-mod-framework.ps1`. Pendiente: validar en Series con el juego.
