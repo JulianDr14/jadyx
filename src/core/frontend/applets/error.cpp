@@ -6,6 +6,7 @@
 
 #include "common/logging.h"
 #include "core/frontend/applets/error.h"
+#include "core/guest_messages.h"
 
 namespace Core::Frontend {
 
@@ -18,6 +19,9 @@ void DefaultErrorApplet::Close() const {}
 void DefaultErrorApplet::ShowError(Result error, FinishedCallback finished) const {
     LOG_CRITICAL(Service_Fatal, "Application requested error display: {:04}-{:04} (raw={:08X})",
                  error.GetModule(), error.GetDescription(), error.raw);
+    if (Core::HasGuestMessageListener()) {
+        Core::SendGuestMessage("dialog", fmt::format("error {:04}-{:04}\n", 2000 + static_cast<u32>(error.GetModule()), error.GetDescription()));
+    }
     finished();
 }
 
@@ -38,6 +42,9 @@ void DefaultErrorApplet::ShowCustomErrorText(Result error, std::string main_text
                  error.GetModule(), error.GetDescription(), error.raw);
     LOG_CRITICAL(Service_Fatal, "    Main Text: {}", main_text);
     LOG_CRITICAL(Service_Fatal, "    Detail Text: {}", detail_text);
+    if (Core::HasGuestMessageListener()) {
+        Core::SendGuestMessage("dialog", main_text + '\n' + detail_text + '\n');
+    }
     finished();
 }
 

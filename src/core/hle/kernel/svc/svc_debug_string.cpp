@@ -11,6 +11,7 @@
 #include <thread>
 
 #include "core/core.h"
+#include "core/guest_messages.h"
 #include "core/hle/kernel/k_thread.h"
 #include "core/hle/kernel/svc.h"
 #include "core/hle/kernel/svc/svc_debug_string.h"
@@ -34,6 +35,7 @@ Result OutputDebugString(Core::System& system, u64 address, u64 len) {
     std::string msg_buffer(len, 0);
     GetCurrentMemory(system.Kernel()).ReadBlock(address, msg_buffer.data(), len);
     LOG_INFO(Debug_Emulated, "{}", msg_buffer);
+    Core::SendGuestMessage("debug", msg_buffer);
     // The headless UWP boot frontend installs an observer to watch for its liveness sentinel;
     // normal builds do not, and pay only the lock.
     std::lock_guard observer_lock(g_debug_observer_mutex);

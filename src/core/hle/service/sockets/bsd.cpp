@@ -22,7 +22,9 @@
 #include "core/core.h"
 #include "core/hle/kernel/k_thread.h"
 #include "core/hle/service/ipc_helpers.h"
+#include "core/guest_messages.h"
 #include "core/hle/service/sockets/bsd.h"
+#include "core/hle/service/sockets/guest_log_socket.h"
 #include "core/memory.h"
 #include "core/internal_network/event_fd.h"
 #include "core/hle/service/sockets/sockets_translate.h"
@@ -978,6 +980,14 @@ std::pair<s32, Errno> BSD_USA::SocketImpl(Domain domain, Type type, Protocol pro
         return {-1, Errno::AFNOSUPPORT};
     }
 
+    // Checked before a descriptor is taken: a guest that keeps trying would use them all up. With
+    // plugins it gets a socket that reaches nothing but their log (guest_log_socket.h).
+    const bool offline = Settings::values.airplane_mode.GetValue() && IsConnectionBased(type);
+    if (offline && !Core::HasGuestMessageListener()) {
+        LOG_ERROR(Service, "Airplane mode is enabled, cannot create socket");
+        return {-1, Errno::NOTCONN};
+    }
+
     const s32 fd = FindFreeFileDescriptorHandle();
     if (fd < 0) {
         LOG_ERROR(Service, "No more file descriptors available");
@@ -1009,18 +1019,13 @@ std::pair<s32, Errno> BSD_USA::SocketImpl(Domain domain, Type type, Protocol pro
     }
     descriptor.is_connection_based = IsConnectionBased(type);
     descriptor.type = type;
-    const bool is_connection_based = descriptor.is_connection_based;
+    descriptor.offline = offline;
     if (type == Type::DGRAM) {
         descriptor.udp = std::make_shared<UdpTraffic>(fd);
     }
     {
         std::scoped_lock lk{file_descriptors_mutex};
         file_descriptors[fd] = std::move(descriptor);
-    }
-
-    if (Settings::values.airplane_mode.GetValue() && is_connection_based) {
-        LOG_ERROR(Service, "Airplane mode is enabled, cannot create socket");
-        return {-1, Errno::NOTCONN};
     }
 
     return {fd, Errno::SUCCESS};
@@ -1141,7 +1146,19 @@ Errno BSD_USA::BindImpl(s32 fd, std::span<const u8> addr) {
 
     auto addr_in = GetValue<SockAddrIn>(addr);
 
-    return Translate(file_descriptors[fd]->socket->Bind(Translate(addr_in)));
+    const auto host_addr = Translate(addr_in);
+    if (host_addr.portno == GuestLogPort && file_descriptors[fd]->is_connection_based &&
+        Core::HasGuestMessageListener()) {
+        std::scoped_lock lk{file_descriptors_mutex};
+        file_descriptors[fd]->socket =
+            std::make_shared<GuestLogSocket>(GuestLogSocket::Role::Listener);
+        LOG_INFO(Service, "fd={} serves the plugins' log", fd);
+        return Errno::SUCCESS;
+    }
+    if (file_descriptors[fd]->offline) {
+        return Errno::NETDOWN;
+    }
+    return Translate(file_descriptors[fd]->socket->Bind(host_addr));
 }
 
 Errno BSD_USA::ConnectImpl(s32 fd, std::span<const u8> addr) {
@@ -1153,6 +1170,10 @@ Errno BSD_USA::ConnectImpl(s32 fd, std::span<const u8> addr) {
     if (!file_descriptors[fd]->socket) {
         LOG_WARNING(Service, "Uninitialized socket");
         return Errno::BADF;
+    }
+
+    if (file_descriptors[fd]->offline) {
+        return Errno::NETUNREACH;
     }
 
     auto addr_in = GetValue<SockAddrIn>(addr);
