@@ -63,6 +63,9 @@ struct BootConfig {
     /// on one core runs on every core instead of each compiling its own copy. Needs jit_dual_map;
     /// without it the cores keep private caches.
     bool jit_shared_cache{false};
+    /// A guest instruction cache invalidation reaches every core's JIT ("icache_broadcast=0": only
+    /// the core that ran it, as before; for comparisons).
+    bool icache_broadcast{true};
     /// JIT code chunks locked in the working set through their write view ("jit_lock_code=0"
     /// leaves them pageable): short of memory the console trimmed a page code was being written
     /// to, and the write faulted.

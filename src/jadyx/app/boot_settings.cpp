@@ -316,6 +316,7 @@ void ApplyBootConfig(const BootConfig& config, const BootSurface& surface, bool 
     Core::SetPageTableExclusives(config.inline_exclusives);
     Core::SetPageTableThunks(config.jit_thunks);
     Core::SetJitSharedCodeCache(config.jit_shared_cache);
+    Core::SetIcacheBroadcast(config.icache_broadcast);
     D3D12::SetAppMemoryQuery(QueryAppMemory);
     D3D12::SetBcArrayDecode(!config.bc_arrays_native);
     D3D12::SetBc3dDecode(config.bc_3d_mode);

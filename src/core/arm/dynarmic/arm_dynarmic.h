@@ -57,6 +57,14 @@ inline void SetPageTableThunks(bool enabled) {
     g_page_table_thunks.store(enabled, std::memory_order_relaxed);
 }
 
+/// Whether a 64-bit guest's IC IVAU drops the code from every core's JIT, as the instruction does
+/// on the console (it is broadcast to the inner shareable domain), or only from the core that ran
+/// it. Code patched at run time (plugin loaders) keeps running unpatched on the others without it.
+inline std::atomic<bool> g_icache_broadcast{true};
+inline void SetIcacheBroadcast(bool enabled) {
+    g_icache_broadcast.store(enabled, std::memory_order_relaxed);
+}
+
 /// Whether processes created afterwards give their 64-bit cores one shared JIT code cache.
 /// Defaults off.
 inline std::atomic<bool> g_jit_shared_code_cache{false};
