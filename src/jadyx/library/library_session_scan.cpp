@@ -5,6 +5,7 @@
 #include "core/core.h"
 #include "core/hle/service/filesystem/filesystem.h"
 #include "jadyx/app/link_launch.h"
+#include "jadyx/library/save_backup.h"
 
 namespace Jadyx {
 using I18n::Tr;
@@ -192,7 +193,8 @@ void LibrarySession::StartScan(StorageFolder added) {
                                   std::make_move_iterator(developer.entries.end()));
         }
         try {
-            if (added) RememberGameFolder(added);
+            // A folder that already holds save copies (added again after a reinstall) keeps them.
+            if (added) SaveBackup::AdoptIfItHasSaves(RememberGameFolder(added));
             auto external = ScanExternalGameFolders(stop);
             if (!external.error.empty()) {
                 if (!result.error.empty()) result.error += " | ";
