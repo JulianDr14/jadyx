@@ -45,6 +45,16 @@ std::string Join(std::string_view folder, std::string_view name) {
     return tail.empty() ? std::string{folder} : std::string{folder} + '/' + tail;
 }
 
+/// False for a path that climbs: creating and deleting must stay on the card.
+bool Inside(std::string_view path) {
+    for (std::size_t at = 0; at <= path.size();) {
+        const auto end = std::min(path.find('/', at), path.size());
+        if (path.substr(at, end - at) == "..") return false;
+        at = end + 1;
+    }
+    return true;
+}
+
 /// Files every mod has its own of (its settings, its code) or that the loader merges: never a
 /// conflict between mods.
 bool PerMod(std::string_view lowered) {
@@ -182,6 +192,7 @@ public:
 
     VirtualFile CreateFile(std::string_view name) override {
         const auto full = Join(path, name);
+        if (full.empty() || !Inside(full)) return nullptr;
         const auto slash = full.rfind('/');
         if (slash != std::string::npos && !CreateOnCard(full.substr(0, slash))) return nullptr;
         return layers->sd->CreateFile(full);
@@ -195,21 +206,22 @@ public:
 
     // Deleting only reaches the real card: a mod's files come and go with the mod.
     bool DeleteSubdirectory(std::string_view name) override {
-        return layers->sd->DeleteSubdirectory(Join(path, name));
+        const auto full = Join(path, name);
+        return !full.empty() && Inside(full) && layers->sd->DeleteSubdirectory(full);
     }
     bool DeleteSubdirectoryRecursive(std::string_view name) override {
         const auto full = Join(path, name);
-        return !full.empty() && layers->sd->DeleteSubdirectoryRecursive(full);
+        return !full.empty() && Inside(full) && layers->sd->DeleteSubdirectoryRecursive(full);
     }
     bool CleanSubdirectoryRecursive(std::string_view name) override {
         const auto full = Join(path, name);
-        if (full.empty()) return false;
+        if (full.empty() || !Inside(full)) return false;
         if (!layers->sd->GetDirectoryRelative(full)) return true;
         return layers->sd->DeleteSubdirectoryRecursive(full) && CreateOnCard(full);
     }
     bool DeleteFile(std::string_view name) override {
         const auto full = Join(path, name);
-        return layers->sd->GetFileRelative(full) != nullptr && layers->sd->DeleteFile(full);
+        return Inside(full) && layers->sd->GetFileRelative(full) != nullptr && layers->sd->DeleteFile(full);
     }
     bool Rename(std::string_view) override {
         return false;
@@ -246,6 +258,7 @@ private:
 
     /// Creates `full` on the card with its parents, which may only exist in a mod.
     bool CreateOnCard(const std::string& full) const {
+        if (!Inside(full)) return false;
         for (std::size_t end = 0; end != std::string::npos;) {
             end = full.find('/', end + 1);
             const auto step = full.substr(0, end);

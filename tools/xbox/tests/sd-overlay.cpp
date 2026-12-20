@@ -87,7 +87,8 @@ int main() {
     // New files go to the card, with folders only a mod had.
     auto created = dir->GetDirectoryRelative("ultimate/plugin")->CreateFile("new.txt");
     Check(created && created->Resize(3) && created->Write(reinterpret_cast<const u8*>("abc"), 3, 0) == 3, "create");
-    Check(Read(card / "ultimate" / "plugin" / "new.txt") == "abc", "created on the card");
+    Check(fs::exists(card / "ultimate" / "plugin" / "new.txt"), "created on the card");
+    Check(created->CommitForCheckpoint() && Read(card / "ultimate" / "plugin" / "new.txt") == "abc", "written to the card");
     Check(dir->CreateSubdirectory("a/b") != nullptr && fs::is_directory(card / "a" / "b"), "folders");
     // A mod's file opened for writing: the guest gets its own copy, the mod stays as it was.
     Check(!dir->CopyForWriting("own.txt") && !sd->CopyForWriting("own.txt"), "already on the card");
@@ -100,6 +101,12 @@ int main() {
     // Deleting reaches the card only.
     Check(!dir->DeleteFile("ultimate/mods/Red/ui/x.bntx") && fs::exists(one / "ultimate" / "mods" / "Red" / "ui" / "x.bntx"),
           "mod files are not deleted");
+    created.reset(); // Windows does not delete an open file.
     Check(dir->DeleteFile("ultimate/plugin/new.txt") && !fs::exists(card / "ultimate" / "plugin" / "new.txt"), "delete");
+    // Nothing outside the card is created or deleted.
+    Check(!dir->CreateFile("../out.txt") && !dir->CreateSubdirectory("a/../../out") && !fs::exists(root / "out.txt") &&
+              !fs::exists(root / "out"), "no creating outside");
+    Check(!dir->DeleteSubdirectoryRecursive("../one") && !dir->CleanSubdirectoryRecursive("../one") && fs::exists(one),
+          "no deleting outside");
     std::puts("PASS: sd overlay");
 }
