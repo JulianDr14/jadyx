@@ -120,6 +120,9 @@ public:
     /// @brief Gets NACP metadata (accounting for any patches or updates)
     [[nodiscard]] static PatchManager::Metadata GetMetadataFromBaseOrUpdate(Core::System& system, u64 application_id) noexcept;
 
+    /// The sdmc/ folder of each mod that is on, most important first: files it needs on the SD card.
+    [[nodiscard]] std::vector<VirtualDir> GetSdCardLayers() const;
+
 private:
     [[nodiscard]] VirtualDir GetModificationLoadRoot(bool sdmc = false) const;
     [[nodiscard]] std::vector<std::string> GetDisabledAddons() const;

@@ -178,6 +178,8 @@ add_library(core STATIC
     file_sys/vfs/vfs_cached.h
     file_sys/vfs/vfs_concat.cpp
     file_sys/vfs/vfs_concat.h
+    file_sys/sd_overlay.cpp
+    file_sys/sd_overlay.h
     file_sys/vfs/vfs_layered.cpp
     file_sys/vfs/vfs_layered.h
     file_sys/vfs/vfs_offset.cpp

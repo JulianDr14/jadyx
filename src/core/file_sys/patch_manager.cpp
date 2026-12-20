@@ -204,6 +204,26 @@ void PatchManager::SortModDirectories(std::vector<VirtualDir>& dirs) const {
     SortByModPriority(dirs, priority, [](const VirtualDir& dir) { return dir->GetName(); });
 }
 
+std::vector<VirtualDir> PatchManager::GetSdCardLayers() const {
+    std::vector<VirtualDir> layers;
+    const auto load_dir = title_id != 0 ? GetModificationLoadRoot() : nullptr;
+    if (load_dir == nullptr) {
+        return layers;
+    }
+    const auto disabled = GetDisabledAddons();
+    auto mods = load_dir->GetSubdirectories();
+    SortModDirectories(mods);
+    for (const auto& mod : mods) {
+        if (std::find(disabled.begin(), disabled.end(), mod->GetName()) != disabled.end()) {
+            continue;
+        }
+        if (auto sd = FindSubdirectoryCaseless(mod, "sdmc")) {
+            layers.push_back(std::move(sd));
+        }
+    }
+    return layers;
+}
+
 VirtualDir PatchManager::PatchExeFS(VirtualDir exefs) const {
     LOG_INFO(Loader, "Patching ExeFS for title_id={:016X}", title_id);
 
