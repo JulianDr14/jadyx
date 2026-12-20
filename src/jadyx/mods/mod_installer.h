@@ -36,8 +36,8 @@ enum class ModError : std::uint8_t {
     Unavailable, ///< The source (a USB drive, a file) went away.
     Network,    ///< A download failed: no connection, or the site did not answer.
     Checksum,   ///< A download is not the file the site describes.
-    NeedsSkyline,    ///< Only Skyline plugins, which the emulator does not load.
-    NeedsArcropolis, ///< Made for ARCropolis, which needs Skyline.
+    NeedsSkyline,    ///< Only plugins, and the game has no plugin loader to run them.
+    NeedsArcropolis, ///< Made for ARCropolis, which does not run in this game.
     NoSave,     ///< A save for a game never played: there is no save of it to put it in.
 };
 
@@ -80,6 +80,9 @@ public:
     /// An update: puts mod `fresh` where `old` is, in the order and on or off like it, then
     /// uninstalls `old`. What the player chose for a mod survives its new versions.
     ModError Replace(std::vector<ModRecord>& mods, const std::string& old, const std::string& fresh);
+
+    /// Turns mod `index` on and puts it first, above everything that brings an older copy of it.
+    bool Promote(std::vector<ModRecord>& mods, std::size_t index) const;
 
     /// Writes a save candidate's files over the game's save (the profile's that was played
     /// last), keeping its other files. The save as it was is first copied to mods/save-backups/.

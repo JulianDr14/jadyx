@@ -255,6 +255,14 @@ ModError ModLibrary::Remove(std::vector<ModRecord>& mods, const std::string& fol
     return Save(mods) ? ModError::None : ModError::Write;
 }
 
+bool ModLibrary::Promote(std::vector<ModRecord>& mods, std::size_t index) const {
+    if (index >= mods.size()) return false;
+    if (index == 0 && mods[0].enabled) return true;
+    mods[index].enabled = true;
+    std::rotate(mods.begin(), mods.begin() + index, mods.begin() + index + 1);
+    return Save(mods);
+}
+
 ModError ModLibrary::Replace(std::vector<ModRecord>& mods, const std::string& old, const std::string& fresh) {
     const auto find = [&](const std::string& folder) {
         return std::find_if(mods.begin(), mods.end(), [&](const ModRecord& mod) { return mod.folder == folder; });

@@ -212,6 +212,8 @@ add_executable(jadyx WIN32
     mods/mod_archive.h
     mods/mod_downloads.cpp
     mods/mod_downloads.h
+    mods/mod_framework.cpp
+    mods/mod_framework.h
     mods/mod_inspect.cpp
     mods/mod_inspect.h
     mods/mod_installer.cpp

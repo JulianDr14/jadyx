@@ -30,6 +30,7 @@ struct DownloadRequest {
     std::string md5;   ///< Empty when the source gives none.
     std::uint64_t size{}; ///< Expected, for the space check; 0 when unknown.
     ModSource source;
+    std::string sha256;  ///< When set, `size` is exact and this is checked instead of the MD5.
     std::string replace; ///< The installed mod's folder this updates; empty for a new mod.
 };
 

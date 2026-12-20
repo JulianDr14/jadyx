@@ -7,12 +7,14 @@
 
 #include <winrt/base.h>
 
+#include "common/fs/path_util.h"
 #include "common/logging.h"
 #include "core/file_sys/vfs/vfs.h"
 #include "jadyx/cheats/cheat_catalog.h"
 #include "jadyx/i18n/localization.h"
 #include "jadyx/mods/archive_volumes.h"
 #include "jadyx/mods/game_romfs.h"
+#include "jadyx/mods/mod_framework.h"
 #include "jadyx/mods/mod_inspect.h"
 #include "jadyx/mods/mod_settings.h"
 #include "jadyx/mods/mod_web.h"
@@ -110,6 +112,12 @@ ModError NothingIn(const LayoutPlan& plan) {
     case ModNeed::None: break;
     }
     return ModError::NotAMod;
+}
+
+std::vector<FrameworkMod> FrameworkView(const std::vector<InstalledMod>& mods) {
+    std::vector<FrameworkMod> view;
+    for (const auto& mod : mods) view.push_back({&mod.record, &mod.contents});
+    return view;
 }
 
 bool IsArchiveName(std::string_view name) {
@@ -228,6 +236,9 @@ ModJob ModSession::Poll() {
         for (const auto& mod : view.mods) records.push_back(mod.record);
         store.CheckUpdates(records);
     }
+    // Asked for when the page opens too: a download that failed is tried again.
+    if (finished == ModJob::Loading || (finished == ModJob::Installing && view.error == ModError::None))
+        QueueFramework();
     return finished;
 }
 
@@ -238,12 +249,67 @@ bool ModSession::Tick() {
     redraw |= downloads.Active() || store.Working();
     if (!Busy() && view.candidates.empty()) {
         if (auto finished = downloads.TakeFinished()) {
+            framework_queued.erase(finished->request.key);
             if (finished->error != ModError::None) notice = finished->error;
             else InstallDownload(std::move(*finished));
             redraw = true;
         }
     }
     return redraw;
+}
+
+void ModSession::QueueFramework() {
+    if (title_id != ArcropolisTitle) return;
+    const auto mods = FrameworkView(view.mods);
+    if (!NeedsFramework(mods)) return;
+    for (const auto& part : FrameworkParts) {
+        if (FindFrameworkPart(mods, part) != std::string::npos || framework_queued.contains(std::string{part.key}))
+            continue;
+        DownloadRequest request;
+        request.key = part.key;
+        request.name = std::string{part.name} + ' ' + std::string{part.version};
+        request.title = request.name;
+        request.url = part.url;
+        request.sha256 = part.sha256;
+        request.size = part.bytes;
+        request.replace = OlderFrameworkPart(mods, part);
+        request.source = {SourceKind::GitHub, std::string{part.archive}, 0, 0, std::string{part.version}, 0,
+                          std::string{part.url}};
+        LOG_INFO(Frontend, "Mods: downloading {} for the installed mods", request.name);
+        framework_queued.insert(request.key);
+        downloads.Enqueue(std::move(request));
+        framework_notice = true;
+    }
+}
+
+void ModSession::RaiseFramework(ModsSnapshot& state) {
+    if (title_id != ArcropolisTitle || state.error != ModError::None || !NeedsFramework(FrameworkView(state.mods)))
+        return;
+    bool moved = false;
+    for (const auto& part : FrameworkParts) {
+        const auto index = FindFrameworkPart(FrameworkView(state.mods), part);
+        if (index == std::string::npos) continue;
+        // Nothing above it has its file: it is the one the game gets.
+        const bool shadowed = std::any_of(state.mods.begin(), state.mods.begin() + index, [&](const InstalledMod& mod) {
+            return mod.record.enabled &&
+                   std::find(mod.contents.files.begin(), mod.contents.files.end(), part.file) != mod.contents.files.end();
+        });
+        if (state.mods[index].record.enabled && !shadowed) continue;
+        std::vector<ModRecord> records;
+        for (const auto& mod : state.mods) records.push_back(mod.record);
+        if (!library.Promote(records, index)) return;
+        std::rotate(state.mods.begin(), state.mods.begin() + index, state.mods.begin() + index + 1);
+        state.mods.front().record.enabled = true;
+        LOG_INFO(Frontend, "Mods: {} moved above the mods that bring another copy", part.name);
+        moved = true;
+    }
+    if (moved) Analyze(state);
+}
+
+bool ModSession::HasLoader() const {
+    const auto paths = DefaultModPaths();
+    return HasPluginLoader(paths.load, Common::FS::GetEdenPath(Common::FS::EdenPath::SDMCDir), TitleFolder(title_id),
+                           DisabledFolders(paths, title_id));
 }
 
 bool ModSession::HasUpdate(std::size_t index) const {
@@ -365,7 +431,7 @@ void ModSession::Open(std::size_t row) {
             return;
         }
         const auto archive_name = fs::path{std::u8string{file.path.begin(), file.path.end()}}.filename();
-        auto plan = PlanLayout(listing.items, TitleFolder(title_id), Utf8(archive_name), RomFsTop());
+        auto plan = PlanLayout(listing.items, TitleFolder(title_id), Utf8(archive_name), RomFsTop(), HasLoader());
         LOG_INFO(Frontend, "Mods: {} ({}) has {} files, {} mods", Utf16ToUtf8(file.name), listing.format,
                  listing.items.size(), plan.candidates.size());
         if (plan.candidates.empty()) state.error = NothingIn(plan);
@@ -452,6 +518,7 @@ void ModSession::InstallPicked(ModsSnapshot& state, const std::vector<ModCandida
     state.replace.clear();
     state.origin_name.clear();
     Reload(state);
+    RaiseFramework(state);
 }
 
 const std::vector<std::string>& ModSession::RomFsTop() {
@@ -492,7 +559,8 @@ void ModSession::InstallDownload(FinishedDownload download) {
             if (!KeepDownload(state.error)) forget();
             return;
         }
-        auto plan = PlanLayout(listing.items, TitleFolder(title_id), request.source.archive, RomFsTop());
+        auto plan = PlanLayout(listing.items, TitleFolder(title_id), request.source.archive, RomFsTop(),
+                               HasLoader());
         LOG_INFO(Frontend, "Mods: download {} has {} files, {} mods", request.key, listing.items.size(),
                  plan.candidates.size());
         if (plan.candidates.empty()) {

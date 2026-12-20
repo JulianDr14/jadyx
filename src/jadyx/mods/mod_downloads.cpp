@@ -157,7 +157,11 @@ void ModDownloads::Run(DownloadRequest request, std::stop_token stop) {
                     break;
                 }
             }
-            result = Web::Download(request.url, part, request.md5, limit, local.get_token(), progress, detail);
+            if (request.sha256.empty())
+                result = Web::Download(request.url, part, request.md5, limit, local.get_token(), progress, detail);
+            else
+                result = Web::DownloadVerified(request.url, part, request.sha256, request.size,
+                                               local.get_token(), progress, [] {});
             if (result != Web::DownloadError::Network || local.stop_requested()) break;
         }
         if (result == Web::DownloadError::Network && local.stop_requested()) result = Web::DownloadError::Cancelled;
@@ -165,6 +169,7 @@ void ModDownloads::Run(DownloadRequest request, std::stop_token stop) {
         if (error == ModError::None) {
             fs::rename(part, file, ec);
             if (ec) error = ModError::Write;
+            for (const auto* side : {L".validator", L".identity"}) fs::remove(part.wstring() + side, ec);
         }
         if (error != ModError::None && error != ModError::Cancelled)
             LOG_WARNING(Frontend, "Mods: download of {} failed: {}", request.url, detail);

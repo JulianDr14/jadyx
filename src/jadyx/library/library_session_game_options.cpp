@@ -216,7 +216,8 @@ void LibrarySession::HandleModsPane(TimePoint now) {
     if (finished != ModJob::None) {
         const auto& result = mod_session->View();
         const bool online = result.origin.kind == Mods::SourceKind::GameBanana ||
-                            result.origin.kind == Mods::SourceKind::Cnx;
+                            result.origin.kind == Mods::SourceKind::Cnx ||
+                            result.origin.kind == Mods::SourceKind::GitHub;
         if (result.error != Mods::ModError::None) Notify(now, Mods::ErrorText(result.error));
         if (finished == ModJob::Reading && result.error == Mods::ModError::None)
             Mods::ShowVariants(mods_page, result.candidates.size());
@@ -240,6 +241,11 @@ void LibrarySession::HandleModsPane(TimePoint now) {
         if (mods_page.tab != Mods::ModsTab::Explore)
             Mods::ClampModsList(mods_page, mods_page.tab == Mods::ModsTab::Installed ? result.mods.size()
                                                                                     : result.files.size());
+        dirty = true;
+    }
+    if (mod_session->TakeFrameworkNotice()) {
+        options_notice = Tr(T::ModsFrameworkQueued);
+        options_notice_until = now + std::chrono::seconds{6};
         dirty = true;
     }
     if (mod_session->Tick()) dirty = true;
