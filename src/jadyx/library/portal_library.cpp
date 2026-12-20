@@ -8,11 +8,10 @@
 #include <fmt/format.h>
 #include "common/fs/path_util.h"
 #include "common/logging.h"
-#include "common/settings.h"
 #include "core/file_sys/common_funcs.h"
-#include "core/hle/service/acc/profile_manager.h"
 #include "jadyx/content/content_actions.h"
 #include "jadyx/content/content_service.h"
+#include "jadyx/library/save_backup.h"
 #include "jadyx/library/save_transfer.h"
 #include "jadyx/storage/storage_path.h"
 #include "jadyx/storage/utf8.h"
@@ -20,27 +19,7 @@
 namespace Jadyx {
 namespace {
 
-/// The current user's save folder for `application`, the one the game opens; empty when there
-/// is no user profile.
-std::filesystem::path GameSavePath(std::uint64_t application) {
-    // Reading the profiles makes the default user when there is none, as a game's boot would:
-    // one at a time, so two portal jobs never make two.
-    static std::mutex profiles_mutex;
-    std::lock_guard lock{profiles_mutex};
-    Service::Account::ProfileManager profiles;
-    const auto index = static_cast<std::size_t>(std::clamp<int>(
-        Settings::values.current_user.GetValue(), 0, static_cast<int>(Service::Account::MAX_USERS) - 1));
-    const auto user = profiles.GetUser(index);
-    if (!user) return {};
-    // SaveDataFactory::GetFullPath: the newer account layout when it exists, else the older one.
-    const auto saves = Common::FS::GetEdenPath(Common::FS::EdenPath::SaveDir) / "user" / "save";
-    const auto future = saves / "account" / user->RawString() / fmt::format("{:016X}", application & ~0xFFull) / "0";
-    std::error_code ec;
-    if (std::filesystem::is_directory(future, ec)) return future;
-    const auto id = user->AsU128();
-    return saves / "0000000000000000" / fmt::format("{:016X}{:016X}", id[1], id[0]) /
-           fmt::format("{:016X}", application);
-}
+using SaveBackup::GameSavePath;
 
 std::string ExportSave(std::uint64_t application, std::string& zip) {
     const auto folder = GameSavePath(application);
@@ -58,8 +37,12 @@ std::string ImportSave(const std::filesystem::path& archive, std::uint64_t appli
     const auto backups = Common::FS::GetEdenPath(Common::FS::EdenPath::EdenDir) / "mods" / "save-backups";
     std::string log;
     const auto error = ImportSaveArchive(archive, application, target, backups, stop, progress, &log);
-    if (error.empty()) LOG_INFO(Frontend, "Portal save {:016X}: loaded, {}", application, log);
-    else LOG_WARNING(Frontend, "Portal save {:016X}: not loaded: {} ({})", application, error, log);
+    if (error.empty()) {
+        LOG_INFO(Frontend, "Portal save {:016X}: loaded, {}", application, log);
+        SaveBackup::Backup(application); // the drive's copy follows the new save
+    } else {
+        LOG_WARNING(Frontend, "Portal save {:016X}: not loaded: {} ({})", application, error, log);
+    }
     return error;
 }
 

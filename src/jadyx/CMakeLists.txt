@@ -42,6 +42,9 @@ add_executable(jadyx WIN32
     library/play_history.h
     library/portal_library.cpp
     library/portal_library.h
+    library/save_backup.cpp
+    library/save_backup.h
+    library/save_fingerprint.h
     library/save_transfer.cpp
     library/save_transfer.h
     pulse/pulse_screen.cpp
