@@ -18,6 +18,7 @@
 #include <optional>
 #include <set>
 #include <string>
+#include <string_view>
 #include <thread>
 #include <utility>
 #include <vector>
@@ -152,6 +153,11 @@ private:
     void Analyze(ModsSnapshot& state) const;
     void InstallDownload(FinishedDownload download);
     void InstallPicked(ModsSnapshot& state, const std::vector<ModCandidate>& picked, std::stop_token stop);
+    /// Sends `state.error` to the error reports (mod logs) when it is one worth looking into: what
+    /// failed, the archive, `detail`, the longest path the install makes and, when nothing in the
+    /// archive installs, its first files. Jobs only.
+    void ReportProblem(const ModsSnapshot& state, std::string_view what, std::string_view detail,
+                       const std::vector<ModCandidate>& picked, const std::vector<ArchiveItem>& items);
     /// Queues what the installed mods need to run and is not installed (mod_framework.h).
     void QueueFramework();
     /// After an install: the framework parts already there go on, above what the mod brought.
@@ -164,6 +170,7 @@ private:
     std::uint64_t title_id;
     std::string build_id;
     std::string game_path;
+    std::string game_name;
     std::optional<std::vector<std::string>> romfs_top;
     ModLibrary library;
     ModsSnapshot view;
