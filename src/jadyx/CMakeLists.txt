@@ -261,6 +261,7 @@ add_executable(jadyx WIN32
     network/error_report.h
     network/online_rooms.cpp
     network/online_rooms.h
+    network/report_paths.h
     network/room_ping.h
     updates/package_validation.cpp
     updates/package_deployment.cpp

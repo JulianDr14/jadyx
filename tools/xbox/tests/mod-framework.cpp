@@ -8,6 +8,7 @@
 #include <fstream>
 #include "jadyx/mods/mod_analysis.h"
 #include "jadyx/mods/mod_framework.h"
+#include "jadyx/network/report_paths.h"
 #include "jadyx/mods/mod_inspect.h"
 #include "jadyx/storage/atomic_file.h"
 
@@ -96,6 +97,21 @@ int main() {
               !ReportsCrash("ozone crash report for this boot\r\n\n"),
           "header only");
     Check(ReportsCrash("ozone crash report for this boot\n=== ozone: user exception ===\nPC: 0x1\n"), "crash");
+
+    // File problems in the error reports: the file code's sites, and paths below the app's folder
+    // with their full length.
+    using namespace Jadyx::ErrorReport;
+    Check(IsFileLocation("common/fs/path_util.cpp:240") && IsFileLocation("core\\file_sys\\sd_overlay.cpp:9") &&
+              !IsFileLocation("video_core/renderer_d3d12/x.cpp:1"),
+          "file sites");
+    const std::string app = "Q:\\Users\\user\\LocalState\\jadyx";
+    Check(AppRelative("Input path is not valid, path=" + app + "\\load\\Mod", app) ==
+              "Input path is not valid, path=<app>\\load\\Mod [39 chars]",
+          "path below the app");
+    Check(AppRelative("Failed to open the file at path=" + app + "\\a.bin, ec_message=gone", app) ==
+              "Failed to open the file at path=<app>\\a.bin [36 chars], ec_message=gone",
+          "path then another field");
+    Check(AppRelative("nothing here", app) == "nothing here" && Utf16Length("\xc3\xb1" "a") == 2, "no path, utf-16");
 
     // Settings: complete the first time, the player's own kept later.
     const auto config = sd / "ultimate" / "arcropolis" / "config" / "18446744073709551615" / "7";

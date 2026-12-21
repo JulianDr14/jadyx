@@ -27,11 +27,13 @@
 #include "jadyx_report_endpoint.h" // generated: the masked collector address
 
 #include "common/bug_tracker.h"
+#include "common/fs/path_util.h"
 #include "common/scm_rev.h"
 #include "jadyx/app/boot_diag.h"
 #include "jadyx/mods/mod_log.h"
 #include "jadyx/mods/work_queue.h"
 #include "jadyx/network/http.h"
+#include "jadyx/network/report_paths.h"
 #include "video_core/perf_counters.h"
 
 namespace Jadyx::ErrorReport {
@@ -45,6 +47,9 @@ constexpr std::size_t MaxEntries = 200;
 constexpr std::size_t MaxMessage = 300;
 constexpr std::size_t MaxPending = 8;
 constexpr std::size_t MaxMods = 60;
+constexpr std::size_t MaxFileErrors = 40;
+constexpr std::size_t MaxFileMessage = 600;
+constexpr std::size_t MaxProblem = 8u << 10;
 // The collector refuses bodies over 64 KiB. Entries go, least important last, until it fits.
 constexpr std::size_t MaxBody = 60u << 10;
 
@@ -339,18 +344,52 @@ bool Worth(const Common::BugTracker::ReportEntry& entry) {
     }
 }
 
-/// The tracked bugs worth reporting, capped. `take` moves them out of the tracker (the game
-/// ended); otherwise they stay for the next read (a checkpoint of the running game).
-std::vector<Common::BugTracker::ReportEntry> Collect(bool take) {
-    constexpr auto All = std::numeric_limits<std::size_t>::max();
-    auto report = take ? Common::BugTracker::TakeReport(All) : Common::BugTracker::PeekReport(All);
-    std::erase_if(report, [](const auto& entry) { return !Worth(entry); });
-    if (report.size() > MaxEntries) report.resize(MaxEntries);
-    return report;
+/// A warning or error of the emulator's file code: paths, the SD card, mod folders. Not an
+/// emulation gap, so Worth leaves it out; a game with mods sends it in its mods' part, as it tells
+/// how a mod's files went missing (a path too long, a folder that cannot be read).
+bool IsFileProblem(const Common::BugTracker::ReportEntry& entry) {
+    return IsFileLocation(entry.location);
 }
 
-/// The mods of a game that ran with a plugin loader, and what they logged.
-nlohmann::json DescribeMods(const Mods::ModLog::Report& report) {
+/// A message with the app's own folder as "<app>" and each such path's full length.
+std::string AppRelative(std::string_view text) {
+    static const std::string root = [] {
+        auto path = Common::FS::GetEdenPathString(Common::FS::EdenPath::EdenDir);
+        while (!path.empty() && (path.back() == '\\' || path.back() == '/')) path.pop_back();
+        return path;
+    }();
+    return ErrorReport::AppRelative(text, root);
+}
+
+/// The tracked bugs of a session: those worth reporting, capped, and the file code's own.
+/// `take` moves them out of the tracker (the game ended); otherwise they stay for the next read
+/// (a checkpoint of the running game).
+struct Collected {
+    std::vector<Common::BugTracker::ReportEntry> bugs;
+    std::vector<Common::BugTracker::ReportEntry> files;
+};
+
+Collected Collect(bool take) {
+    constexpr auto All = std::numeric_limits<std::size_t>::max();
+    auto report = take ? Common::BugTracker::TakeReport(All) : Common::BugTracker::PeekReport(All);
+    Collected out;
+    for (auto& entry : report) {
+        if (IsFileProblem(entry) && out.files.size() < MaxFileErrors) out.files.push_back(entry);
+        if (Worth(entry) && out.bugs.size() < MaxEntries) out.bugs.push_back(std::move(entry));
+    }
+    return out;
+}
+
+/// The mods of a game that ran with a plugin loader, what they logged, and the file code's
+/// warnings and errors of the session.
+nlohmann::json DescribeMods(const Mods::ModLog::Report& report,
+                            const std::vector<Common::BugTracker::ReportEntry>& files) {
+    nlohmann::json errors = nlohmann::json::array();
+    for (const auto& entry : files) {
+        std::string message = Scrub(AppRelative(entry.message));
+        if (message.size() > MaxFileMessage) message.resize(MaxFileMessage);
+        errors.push_back({{"location", entry.location}, {"hits", entry.hits}, {"message", std::move(message)}});
+    }
     nlohmann::json list = nlohmann::json::array();
     for (const auto& mod : report.mods) {
         if (list.size() >= MaxMods) break;
@@ -365,14 +404,16 @@ nlohmann::json DescribeMods(const Mods::ModLog::Report& report) {
             {"log_bytes", report.bytes},
             {"log_head", Scrub(report.head)},
             {"log_tail", Scrub(report.tail)},
-            {"crash", Scrub(report.crash)}};
+            {"crash", Scrub(report.crash)},
+            {"errors", std::move(errors)}};
 }
 
 /// How the session ended: "closed" from GameEnded, "interrupted" for a checkpoint found at the
 /// next launch (the app was closed by force, suspended and terminated, or crashed).
 std::string Build(const Game& game, const std::vector<Common::BugTracker::ReportEntry>& report,
                   nlohmann::json load, const char* ended,
-                  const std::optional<Mods::ModLog::Report>& mods) {
+                  const std::optional<Mods::ModLog::Report>& mods,
+                  const std::vector<Common::BugTracker::ReportEntry>& files) {
     nlohmann::json entries = nlohmann::json::array();
     for (const auto& entry : report) {
         std::string message = Scrub(entry.message);
@@ -399,12 +440,14 @@ std::string Build(const Game& game, const std::vector<Common::BugTracker::Report
     };
     const auto text = [&] { return body.dump(-1, ' ', false, nlohmann::json::error_handler_t::replace); };
     if (!mods) return text();
-    body["mods"] = DescribeMods(*mods);
+    body["mods"] = DescribeMods(*mods, files);
     auto out = text();
     for (auto& bugs = body["entries"]; out.size() > MaxBody && !bugs.empty(); out = text()) {
         const auto keep = bugs.size() * 3 / 4;
         bugs.erase(bugs.begin() + static_cast<std::ptrdiff_t>(keep), bugs.end());
     }
+    for (auto& errors = body["mods"]["errors"]; out.size() > MaxBody && !errors.empty(); out = text())
+        errors.erase(errors.begin() + static_cast<std::ptrdiff_t>(errors.size() / 2), errors.end());
     // A log full of escapes can still be too long.
     for (auto& tail = body["mods"]["log_tail"]; out.size() > MaxBody && !tail.get_ref<const std::string&>().empty();
          out = text()) {
@@ -569,12 +612,12 @@ void SampleLoad(const Common::MemoryCeilings& ceilings) {
         checkpoint_queued.store(false, std::memory_order_release);
         const auto report = Collect(false);
         const auto mods = Mods::ModLog::Describe();
-        if (report.empty() && !mods) return;
+        if (report.bugs.empty() && !mods) return;
         const auto end = game.load.last_ms;
         WriteLive(PendingFolder(),
-                  Build(game, report,
+                  Build(game, report.bugs,
                         DescribeLoad(game.load, end, game.load.last_cpu_us, game.load.last_gpu_us),
-                        "interrupted", mods));
+                        "interrupted", mods, report.files));
     });
 }
 
@@ -590,11 +633,11 @@ void GameEnded() {
     const auto report = Collect(true);
     std::string body;
     const auto mods = Mods::ModLog::Describe();
-    if (!report.empty() || mods) {
+    if (!report.bugs.empty() || mods) {
         WriteDiag(fmt::format("error report: {} distinct bugs for {:016X}{}, sending",
-                              report.size(), game.title_id, mods ? " and its mods' log" : ""));
-        body = Build(game, report, DescribeLoad(game.load, NowMs(), ProcessCpuUs(), GpuBusyUs()),
-                     "closed", mods);
+                              report.bugs.size(), game.title_id, mods ? " and its mods' log" : ""));
+        body = Build(game, report.bugs, DescribeLoad(game.load, NowMs(), ProcessCpuUs(), GpuBusyUs()),
+                     "closed", mods, report.files);
     }
     // Queued after this game's checkpoints, so none of them outlives this removal.
     Queue().Post([body = std::move(body)](std::stop_token stop) {
@@ -608,6 +651,27 @@ void GameEnded() {
             return;
         }
         WriteDiag("error report: sent");
+        SendKept(folder, stop);
+    });
+}
+
+void ModProblem(std::uint64_t title_id, std::string title, std::string text, std::vector<Mods::ModRecord> mods) {
+    if (!Enabled() || title_id == 0) return;
+    Mods::ModLog::Report report;
+    report.mods = std::move(mods);
+    if (text.size() > MaxProblem) text.resize(MaxProblem);
+    report.bytes = text.size();
+    report.head = std::move(text);
+    const Game game{title_id, std::move(title), {}, {}};
+    auto body = Build(game, {}, nullptr, "install", report, {});
+    Queue().Post([body = std::move(body)](std::stop_token stop) {
+        const auto folder = PendingFolder();
+        if (!Post(body, stop)) {
+            Keep(folder, body);
+            WriteDiag("error report: mod problem not sent, kept for the next report");
+            return;
+        }
+        WriteDiag("error report: mod problem sent");
         SendKept(folder, stop);
     });
 }
