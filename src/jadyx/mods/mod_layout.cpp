@@ -4,8 +4,10 @@
 
 #include <algorithm>
 #include <array>
+#include <cstdio>
 #include <map>
 #include <optional>
+#include <set>
 
 #include "jadyx/mods/mod_model.h"
 
@@ -75,7 +77,7 @@ struct KindFolder {
 constexpr std::array KindFolders{
     KindFolder{"romfs", RomFs},       KindFolder{"romfslite", RomFs},
     KindFolder{"romfs_ext", RomFsExt}, KindFolder{"exefs", ExeFs},
-    KindFolder{"cheats", Cheats},
+    KindFolder{"cheats", Cheats},     KindFolder{"sdmc", SdCard},
 };
 
 std::optional<KindFolder> FindKind(std::string_view step) {
@@ -167,6 +169,31 @@ bool ForArcropolis(const std::vector<std::string_view>& steps) {
                                        ".nuhlpb", ".numshexb", ".nus3audio", ".nus3bank", ".prcxml", ".prcx"};
     const auto extension = Extension(steps.back());
     return std::any_of(packed.begin(), packed.end(), [&](std::string_view p) { return SameName(extension, p); });
+}
+
+/// The folders at the top of the game's data.arc: where a mod for ARCropolis starts when it is
+/// shipped without ultimate/mods/ around it.
+bool IsArcFolder(std::string_view step) {
+    static constexpr std::array folders{
+        "append",   "assist",      "boss",      "camera",    "campaign", "common",  "effect",  "enemy",
+        "fighter",  "finalsmash",  "item",      "minigame",  "miihat",   "param",   "pokemon", "prebuilt;",
+        "render",   "snapshot",    "sound",     "spirits",   "stage",    "standard", "stream", "stream;",
+        "system",   "ui"};
+    return std::any_of(folders.begin(), folders.end(), [&](std::string_view f) { return SameName(step, f); });
+}
+
+/// The first data.arc folder of a path that has a file under it.
+std::optional<std::size_t> ArcStart(const std::vector<std::string_view>& steps) {
+    for (std::size_t i = 0; i + 1 < steps.size(); ++i)
+        if (IsArcFolder(steps[i])) return i;
+    return std::nullopt;
+}
+
+/// <...>/ultimate/<mods, arcropolis or a plugin's own folder>/...: the SD card's folder itself.
+std::optional<std::size_t> SdStart(const std::vector<std::string_view>& steps) {
+    for (std::size_t i = 0; i + 2 < steps.size(); ++i)
+        if (SameName(steps[i], "ultimate") && !IsArcFolder(steps[i + 1])) return i;
+    return std::nullopt;
 }
 
 /// Files authors put beside a mod for people, not for the game: readmes, previews, links.
@@ -295,6 +322,70 @@ std::vector<BareMod> BareRomFs(const std::vector<std::string>& all, const std::v
     return mods;
 }
 
+/// The folder under ultimate/mods/ for a mod shipped without it: the author's, as some mods look
+/// for themselves by name, or the archive's. Not a hidden one: ARCropolis skips those.
+std::string ArcModFolder(std::string_view root, std::string_view archive_name) {
+    std::string_view name = root.empty() ? Stem(archive_name) : root.substr(root.rfind('/') + 1);
+    while (name.starts_with('.')) name.remove_prefix(1);
+    return FolderName(name, {});
+}
+
+/// Where the files of an archive for ARCropolis' game go: what is laid out for the SD card
+/// (ultimate/, atmosphere/) as it is, as one mod; loose mods under sdmc/ultimate/mods/<folder>/,
+/// one mod per folder (variants side by side); loose plugins with the other plugins.
+class ArcropolisPlacer {
+public:
+    ArcropolisPlacer(const std::vector<ArchiveItem>& items, std::string_view title_id_, std::string_view archive_name_)
+        : title_id{title_id_}, archive_name{archive_name_} {
+        for (const auto& item : items) {
+            if (!SafeRelativePath(item.path)) continue;
+            const auto steps = Steps(item.path);
+            if (SdStart(steps) || Place(steps, title_id)) continue;
+            if (const auto arc = ArcStart(steps)) loose.insert(Join(steps, 0, *arc));
+            else if (SameName(steps.back(), "plugin.nro")) loose.insert(Join(steps, 0, steps.size() - 1));
+        }
+    }
+
+    std::optional<Placement> operator()(const std::vector<std::string_view>& steps) const {
+        if (const auto sd = SdStart(steps))
+            return Placement{Join(steps, 0, *sd), "sdmc/ultimate/" + Join(steps, *sd + 1, steps.size()), SdCard};
+        if (auto placed = Place(steps, title_id)) {
+            // Beside an ultimate/ folder, atmosphere/ is the same mod's other half.
+            for (std::size_t i = 0; i + 1 < steps.size(); ++i) {
+                if (!SameName(steps[i], "atmosphere")) continue;
+                placed->root = Join(steps, 0, i);
+                break;
+            }
+            if (IsSkylinePlugin(steps)) placed->part = Plugin;
+            return placed;
+        }
+        if (const auto arc = ArcStart(steps)) return Loose(steps, *arc);
+        // Beside a loose mod's folders: its settings, code and description, not its readme.
+        if (const std::size_t folder = steps.size() - 1; loose.contains(Join(steps, 0, folder))) {
+            if (IsDocument(steps.back()) && !SameName(steps.back(), "preview.webp")) return std::nullopt;
+            return Loose(steps, folder);
+        }
+        if (SameName(Extension(steps.back()), ".nro")) {
+            std::size_t folder = steps.size() - 1;
+            if (folder > 0 && SameName(steps[folder - 1], "plugins")) --folder;
+            if (folder > 0 && SameName(steps[folder - 1], "skyline")) --folder;
+            return Placement{Join(steps, 0, folder), "romfs/skyline/plugins/" + std::string{steps.back()}, Plugin};
+        }
+        return std::nullopt;
+    }
+
+private:
+    Placement Loose(const std::vector<std::string_view>& steps, std::size_t start) const {
+        auto root = Join(steps, 0, start);
+        auto to = "sdmc/ultimate/mods/" + ArcModFolder(root, archive_name) + '/' + Join(steps, start, steps.size());
+        return {std::move(root), std::move(to), SdCard};
+    }
+
+    std::string_view title_id;
+    std::string_view archive_name;
+    std::set<std::string> loose; ///< The folders loose mods start at.
+};
+
 /// The name an author gave a mod: the innermost folder of its root that is not part of a layout.
 std::string CandidateName(std::string_view root, std::string_view archive_name) {
     const auto steps = Steps(root);
@@ -324,7 +415,8 @@ bool SafeRelativePath(std::string_view path) {
 }
 
 LayoutPlan PlanLayout(const std::vector<ArchiveItem>& items, std::string_view title_id,
-                      std::string_view archive_name, const std::vector<std::string>& romfs_top) {
+                      std::string_view archive_name, const std::vector<std::string>& romfs_top,
+                      bool has_loader) {
     const auto plan = [&](auto place) {
         std::map<std::string, ModCandidate> by_root;
         for (const auto& item : items) {
@@ -351,29 +443,43 @@ LayoutPlan PlanLayout(const std::vector<ArchiveItem>& items, std::string_view ti
         }
         return result;
     };
+    char arcropolis[17];
+    std::snprintf(arcropolis, sizeof(arcropolis), "%016llX", static_cast<unsigned long long>(ArcropolisTitle));
+    if (SameName(title_id, arcropolis)) {
+        auto result = plan(ArcropolisPlacer{items, title_id, archive_name});
+        if (result.candidates.empty()) result = plan(PlaceLoose);
+        if (result.candidates.empty()) result = plan(PlaceSave);
+        return result; // The game has no other files loose in its RomFS.
+    }
     if (std::any_of(items.begin(), items.end(), [](const ArchiveItem& item) {
             return SafeRelativePath(item.path) && ForArcropolis(Steps(item.path));
         }))
         return {{}, ModNeed::Arcropolis};
-    auto result = plan([&](const std::vector<std::string_view>& steps) { return Place(steps, title_id); });
-    // Skyline plugins never load here: a mod is what it brings besides them, if anything.
-    bool plugins = false;
-    std::erase_if(result.candidates, [&](ModCandidate& candidate) {
-        const auto before = candidate.files.size();
-        std::erase_if(candidate.files, [](const LayoutFile& file) { return IsSkylinePlugin(Steps(file.from)); });
-        if (candidate.files.size() == before) return false;
-        plugins = true;
-        candidate.bytes = 0;
-        candidate.parts = 0;
-        for (const auto& file : candidate.files) {
-            candidate.bytes += file.size;
-            const auto to = Steps(file.to);
-            if (const auto kind = FindKind(to.front()))
-                candidate.parts |= kind->part == ExeFs && IsPatchFile(to.back()) ? Patch : kind->part;
-        }
-        return candidate.files.empty();
+    auto result = plan([&](const std::vector<std::string_view>& steps) {
+        auto placed = Place(steps, title_id);
+        if (placed && IsSkylinePlugin(steps)) placed->part = Plugin;
+        return placed;
     });
-    if (plugins && result.candidates.empty()) return {{}, ModNeed::Skyline};
+    // Plugins need a loader: one installed before, or one that comes with them.
+    const auto is_plugin = [](const LayoutFile& file) { return IsSkylinePlugin(Steps(file.from)); };
+    const bool brings_loader =
+        std::any_of(result.candidates.begin(), result.candidates.end(), [](const ModCandidate& candidate) {
+            return std::any_of(candidate.files.begin(), candidate.files.end(),
+                               [](const LayoutFile& file) { return SameName(file.to, "exefs/subsdk9"); });
+        });
+    if (!has_loader && !brings_loader) {
+        bool plugins = false;
+        std::erase_if(result.candidates, [&](ModCandidate& candidate) {
+            if (!(candidate.parts & Plugin)) return false;
+            plugins = true;
+            candidate.parts &= static_cast<std::uint8_t>(~Plugin);
+            for (const auto& file : candidate.files)
+                if (is_plugin(file)) candidate.bytes -= file.size;
+            std::erase_if(candidate.files, is_plugin);
+            return candidate.files.empty();
+        });
+        if (plugins && result.candidates.empty()) return {{}, ModNeed::Skyline};
+    }
     if (result.candidates.empty()) result = plan(PlaceLoose);
     if (result.candidates.empty()) result = plan(PlaceSave);
     if (result.candidates.empty()) {
@@ -402,7 +508,7 @@ LayoutPlan PlanLayout(const std::vector<ArchiveItem>& items, std::string_view ti
     return result;
 }
 
-std::string FolderName(std::string_view name, const std::vector<std::string>& taken) {
+std::string FolderName(std::string_view name, const std::vector<std::string>& taken, std::size_t max_bytes) {
     std::string base;
     for (const char c : name) {
         const bool refused = static_cast<unsigned char>(c) < 0x20 ||
@@ -411,9 +517,9 @@ std::string FolderName(std::string_view name, const std::vector<std::string>& ta
     }
     const auto first = base.find_first_not_of(' ');
     base.erase(0, first == std::string::npos ? base.size() : first);
-    // At most 64 bytes, cut on a UTF-8 character boundary.
-    if (base.size() > 64) {
-        std::size_t cut = 64;
+    // At most max_bytes, cut on a UTF-8 character boundary.
+    if (base.size() > max_bytes) {
+        std::size_t cut = max_bytes;
         while (cut > 0 && (static_cast<unsigned char>(base[cut]) & 0xC0) == 0x80) --cut;
         base.resize(cut);
     }

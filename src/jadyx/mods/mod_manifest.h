@@ -22,6 +22,9 @@ std::optional<std::vector<ModRecord>> ParseManifest(std::string_view json);
 
 std::string SerializeManifest(const std::vector<ModRecord>& mods);
 
+/// Folder names are compared like Windows compares them: without case.
+bool SameFolder(std::string_view a, std::string_view b);
+
 /// Makes `mods` match `folders` (the mod folders on disk): records without a folder are dropped,
 /// folders without a record are added at the end, on, as local mods. True when anything changed.
 bool Reconcile(std::vector<ModRecord>& mods, const std::vector<std::string>& folders,

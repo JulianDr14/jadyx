@@ -8,8 +8,11 @@
 // romfs/ around them, or several of these side by side as variants (30 and 60 FPS, one per
 // language...). This reads only the list of paths, so it is decided before anything is extracted,
 // and the player picks among variants. Saves shipped the same way (a save_data/ folder) are found
-// too, and so are mods made for loaders this one is not, to tell the player why they do not install.
+// too. Mods for ARCropolis (a plugin that puts files into the one game it supports) go to the mod's
+// sdmc/ folder, which the guest sees on its SD card; plugins go to romfs/skyline/plugins, where a
+// plugin loader finds them. What cannot work is named, to tell the player why it does not install.
 
+#include <cstddef>
 #include <cstdint>
 #include <string>
 #include <string_view>
@@ -44,12 +47,15 @@ struct ModCandidate {
     bool save{};
 };
 
-/// A loader the archive was made for and that the emulator does not run.
+/// What the archive was made for and this game does not have.
 enum class ModNeed : std::uint8_t {
     None,
-    Skyline,    ///< Skyline plugins (.nro under skyline/plugins) and nothing else.
-    Arcropolis, ///< ARCropolis' mods (ultimate/mods/, or files only it reads out of data.arc).
+    Skyline,    ///< Plugins (.nro under skyline/plugins) with no loader installed to run them.
+    Arcropolis, ///< ARCropolis' mods, for a game other than the one it supports.
 };
+
+/// The only game ARCropolis runs in.
+inline constexpr std::uint64_t ArcropolisTitle = 0x01006A800016E000;
 
 /// The mods of an archive. Empty when nothing in it is a mod.
 struct LayoutPlan {
@@ -61,12 +67,14 @@ struct LayoutPlan {
 /// flag Atmosphere folders of other titles; `archive_name` names mods the archive leaves unnamed.
 /// `romfs_top` (the game's top RomFS folders, lower-cased) finds mods that ship the game's folders
 /// with no romfs/ around them; without it their start is guessed from the archive's shape.
+/// `has_loader`: the game already has a plugin loader (exefs/subsdk9), so lone plugins install.
 LayoutPlan PlanLayout(const std::vector<ArchiveItem>& items, std::string_view title_id,
-                      std::string_view archive_name, const std::vector<std::string>& romfs_top = {});
+                      std::string_view archive_name, const std::vector<std::string>& romfs_top = {},
+                      bool has_loader = false);
 
-/// A folder name under load/<title id>/ for `name`: no characters Windows refuses, no reserved
-/// device names, at most 64 characters, and none of `taken` (case-insensitive), adding " (2)"...
-std::string FolderName(std::string_view name, const std::vector<std::string>& taken);
+/// A folder name for `name`: no characters Windows refuses, no reserved device names, at most
+/// `max_bytes` bytes (cut on a UTF-8 boundary), and none of `taken` (case-insensitive), adding " (2)"...
+std::string FolderName(std::string_view name, const std::vector<std::string>& taken, std::size_t max_bytes = 64);
 
 /// True when `path` (an archive path) is safe to write under a folder: relative, no "." or ".."
 /// steps, no drive, no alternate data stream, no empty step.

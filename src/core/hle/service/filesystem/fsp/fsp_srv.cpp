@@ -27,6 +27,7 @@
 #include "core/file_sys/romfs.h"
 #include "core/file_sys/romfs_factory.h"
 #include "core/file_sys/savedata_factory.h"
+#include "core/file_sys/sd_overlay.h"
 #include "core/file_sys/system_archive/system_archive.h"
 #include "core/file_sys/vfs/vfs.h"
 #include "core/hle/result.h"
@@ -341,7 +342,10 @@ Result FSP_SRV::OpenSdCardFileSystem(OutInterface<IFileSystem> out_interface) {
     LOG_DEBUG(Service_FS, "called");
 
     FileSys::VirtualDir sdmc_dir{};
-    fsc.OpenSDMC(&sdmc_dir);
+    R_TRY(fsc.OpenSDMC(&sdmc_dir));
+    sdmc_dir = FileSys::MakeSdOverlay(
+        std::move(sdmc_dir),
+        FileSys::PatchManager{program_id, fsc, content_provider}.GetSdCardLayers());
 
     *out_interface = std::make_shared<IFileSystem>(
         system, sdmc_dir, SizeGetter::FromStorageId(fsc, FileSys::StorageId::SdCard));

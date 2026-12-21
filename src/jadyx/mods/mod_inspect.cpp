@@ -7,6 +7,8 @@
 #include <fstream>
 #include <system_error>
 
+#include "common/fs/path_util.h"
+
 namespace Jadyx::Mods {
 namespace {
 namespace fs = std::filesystem;
@@ -22,13 +24,16 @@ std::string Lowered(std::string text) {
     return text;
 }
 
-/// Every regular file under `root`, with its path relative to it ('/'-separated, lower case).
+/// Every regular file under `root`: its path for the host API, its path relative to `root`
+/// ('/'-separated) lower-cased, and as it is. A mod's folders can go past Windows' 260 characters.
 template <typename Visit>
 void ForEachFile(const fs::path& root, Visit visit) {
     std::error_code ec;
-    for (fs::recursive_directory_iterator it{root, ec}, end; !ec && it != end; it.increment(ec)) {
+    const auto host = Common::FS::HostPath(root, true);
+    for (fs::recursive_directory_iterator it{host, ec}, end; !ec && it != end; it.increment(ec)) {
         if (!it->is_regular_file(ec)) continue;
-        visit(it->path(), Lowered(Utf8(it->path().lexically_relative(root))));
+        const auto relative = Utf8(it->path().lexically_relative(host));
+        visit(it->path(), Lowered(relative), relative);
     }
 }
 
@@ -76,31 +81,31 @@ std::string PchtxtBuildId(std::string_view text) {
 ModContents InspectFolder(const fs::path& folder) {
     ModContents contents;
     std::error_code ec;
-    ForEachFile(folder, [&](const fs::path& path, const std::string&) {
+    ForEachFile(folder, [&](const fs::path& path, const std::string&, const std::string& relative) {
         const auto bytes = fs::file_size(path, ec);
         contents.bytes += ec ? 0 : bytes;
-        contents.listing.push_back({Utf8(path.lexically_relative(folder)), ec ? 0 : bytes});
+        contents.listing.push_back({relative, ec ? 0 : bytes});
     });
     std::sort(contents.listing.begin(), contents.listing.end(),
               [](const ModFileEntry& a, const ModFileEntry& b) { return a.path < b.path; });
     for (const auto name : {"romfs", "romfslite"}) {
         const auto romfs = Child(folder, name);
         if (romfs.empty()) continue;
-        ForEachFile(romfs, [&](const fs::path&, const std::string& relative) {
-            contents.parts |= RomFs;
+        ForEachFile(romfs, [&](const fs::path&, const std::string& relative, const std::string&) {
+            contents.parts |= relative.starts_with("skyline/plugins/") ? Plugin : RomFs;
             contents.files.push_back("romfs/" + relative);
         });
     }
     // romfs_ext: <file>.stub deletes a game file and <file>.ips patches one; both claim it.
     if (const auto ext = Child(folder, "romfs_ext"); !ext.empty()) {
-        ForEachFile(ext, [&](const fs::path&, const std::string& relative) {
+        ForEachFile(ext, [&](const fs::path&, const std::string& relative, const std::string&) {
             contents.parts |= RomFsExt;
             if (EndsWith(relative, ".stub") || EndsWith(relative, ".ips"))
                 contents.files.push_back("romfs/" + relative.substr(0, relative.rfind('.')));
         });
     }
     if (const auto exefs = Child(folder, "exefs"); !exefs.empty()) {
-        ForEachFile(exefs, [&](const fs::path& path, const std::string& relative) {
+        ForEachFile(exefs, [&](const fs::path& path, const std::string& relative, const std::string&) {
             if (EndsWith(relative, ".ips")) {
                 contents.parts |= Patch;
                 AddBuildId(contents, ShortBuildId(relative.substr(0, relative.find('.'))));
@@ -118,10 +123,25 @@ ModContents InspectFolder(const fs::path& folder) {
         });
     }
     if (const auto cheats = Child(folder, "cheats"); !cheats.empty()) {
-        ForEachFile(cheats, [&](const fs::path&, const std::string& relative) {
+        ForEachFile(cheats, [&](const fs::path&, const std::string& relative, const std::string&) {
             if (!EndsWith(relative, ".txt") || relative == "toggles.txt") return;
             contents.parts |= Cheats;
             AddBuildId(contents, ShortBuildId(relative.substr(0, relative.size() - 4)));
+        });
+    }
+    // Files for the SD card. Under ultimate/mods/<mod>/ the game file is what comes after the mod's
+    // own folder, so two mods that replace it meet; each mod's settings and code are its own.
+    if (const auto sdmc = Child(folder, "sdmc"); !sdmc.empty()) {
+        ForEachFile(sdmc, [&](const fs::path&, const std::string& relative, const std::string&) {
+            contents.parts |= SdCard;
+            constexpr std::string_view mods = "ultimate/mods/";
+            if (!relative.starts_with(mods)) {
+                contents.files.push_back("sdmc/" + relative);
+                return;
+            }
+            const auto slash = relative.find('/', mods.size());
+            if (slash == std::string::npos || relative.find('/', slash + 1) == std::string::npos) return;
+            contents.files.push_back("arc/" + relative.substr(slash + 1));
         });
     }
     std::sort(contents.files.begin(), contents.files.end());

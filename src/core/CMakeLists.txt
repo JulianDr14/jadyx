@@ -178,6 +178,8 @@ add_library(core STATIC
     file_sys/vfs/vfs_cached.h
     file_sys/vfs/vfs_concat.cpp
     file_sys/vfs/vfs_concat.h
+    file_sys/sd_overlay.cpp
+    file_sys/sd_overlay.h
     file_sys/vfs/vfs_layered.cpp
     file_sys/vfs/vfs_layered.h
     file_sys/vfs/vfs_offset.cpp
@@ -213,6 +215,8 @@ add_library(core STATIC
     frontend/framebuffer_layout.cpp
     frontend/framebuffer_layout.h
     frontend/graphics_context.h
+    guest_messages.cpp
+    guest_messages.h
     hle/api_version.h
     hle/ipc.h
     hle/kernel/board/nintendo/nx/k_memory_layout.cpp
@@ -1082,6 +1086,7 @@ add_library(core STATIC
     hle/service/sm/sm_controller.h
     hle/service/sockets/bsd.cpp
     hle/service/sockets/bsd.h
+    hle/service/sockets/guest_log_socket.h
     hle/service/sockets/nsd.cpp
     hle/service/sockets/nsd.h
     hle/service/sockets/nextendo_dns.cpp

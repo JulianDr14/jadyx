@@ -16,6 +16,18 @@ namespace Common::FS {
 
 namespace fs = std::filesystem;
 
+namespace {
+/// Hands the callback an entry with the plain path when the listing ran on a HostPath: callers
+/// keep and compare the paths they get, and never see the \\?\ prefix.
+bool VisitPlain(const DirEntryCallable& callback, const fs::directory_entry& entry) {
+    if (!IsHostPath(entry.path())) return callback(entry);
+    fs::directory_entry plain;
+    std::error_code ec;
+    plain.assign(PlainPath(entry.path()), ec);
+    return callback(plain);
+}
+} // namespace
+
 // File Operations
 
 bool NewFile(const fs::path& path, u64 size) {
@@ -76,7 +88,7 @@ bool RemoveFile(const fs::path& path) {
 
     std::error_code ec;
 
-    fs::remove(path, ec);
+    fs::remove(HostPath(path), ec);
 
     if (ec) {
         LOG_ERROR(Common_Filesystem, "Failed to remove the file at path={}, ec_message={}",
@@ -118,7 +130,7 @@ bool RenameFile(const fs::path& old_path, const fs::path& new_path) {
 
     std::error_code ec;
 
-    fs::rename(old_path, new_path, ec);
+    fs::rename(HostPath(old_path), HostPath(new_path), ec);
 
     if (ec) {
         LOG_ERROR(Common_Filesystem,
@@ -188,7 +200,7 @@ bool CreateDir(const fs::path& path) {
 
     std::error_code ec;
 
-    fs::create_directory(path, ec);
+    fs::create_directory(HostPath(path), ec);
 
     if (ec) {
         LOG_ERROR(Common_Filesystem, "Failed to create the directory at path={}, ec_message={}",
@@ -216,7 +228,7 @@ bool CreateDirs(const fs::path& path) {
 
     std::error_code ec;
 
-    fs::create_directories(path, ec);
+    fs::create_directories(HostPath(path), ec);
 
     if (ec) {
         LOG_ERROR(Common_Filesystem, "Failed to create the directories at path={}, ec_message={}",
@@ -258,7 +270,7 @@ bool RemoveDir(const fs::path& path) {
 
     std::error_code ec;
 
-    fs::remove(path, ec);
+    fs::remove(HostPath(path), ec);
 
     if (ec) {
         LOG_ERROR(Common_Filesystem, "Failed to remove the directory at path={}, ec_message={}",
@@ -292,7 +304,7 @@ bool RemoveDirRecursively(const fs::path& path) {
 
     std::error_code ec;
 
-    fs::remove_all(path, ec);
+    fs::remove_all(HostPath(path, true), ec);
 
     if (ec) {
         LOG_ERROR(Common_Filesystem,
@@ -328,7 +340,7 @@ bool RemoveDirContentsRecursively(const fs::path& path) {
     std::error_code ec;
 
     // TODO (Morph): Replace this with recursive_directory_iterator once it's fixed in MSVC.
-    for (const auto& entry : fs::directory_iterator(path, ec)) {
+    for (const auto& entry : fs::directory_iterator(HostPath(path), ec)) {
         if (ec) {
             LOG_ERROR(Common_Filesystem,
                       "Failed to completely enumerate the directory at path={}, ec_message={}",
@@ -336,7 +348,7 @@ bool RemoveDirContentsRecursively(const fs::path& path) {
             break;
         }
 
-        fs::remove(entry.path(), ec);
+        fs::remove(HostPath(entry.path()), ec);
 
         if (ec) {
             LOG_ERROR(Common_Filesystem,
@@ -394,7 +406,7 @@ bool RenameDir(const fs::path& old_path, const fs::path& new_path) {
 
     std::error_code ec;
 
-    fs::rename(old_path, new_path, ec);
+    fs::rename(HostPath(old_path), HostPath(new_path), ec);
 
     if (ec) {
         LOG_ERROR(Common_Filesystem,
@@ -425,10 +437,10 @@ void IterateDirEntries(const std::filesystem::path& path, const DirEntryCallable
 
     std::error_code ec;
     bool callback_error = false;
-    for (auto const& entry : fs::directory_iterator(path, ec)) {
+    for (auto const& entry : fs::directory_iterator(HostPath(path), ec)) {
         if ((True(filter & DirEntryFilter::File) && entry.status().type() == fs::file_type::regular)
         || (True(filter & DirEntryFilter::Directory) && entry.status().type() == fs::file_type::directory)) {
-            if (!callback(entry)) {
+            if (!VisitPlain(callback, entry)) {
                 callback_error = true;
             }
         }
@@ -458,10 +470,10 @@ void IterateDirEntriesRecursively(const std::filesystem::path& path, const DirEn
     std::error_code ec;
     bool callback_error = false;
     // MSVC should now be fixed... right... right?!?!?!
-    for (const auto& entry : fs::recursive_directory_iterator(path, ec)) {
+    for (const auto& entry : fs::recursive_directory_iterator(HostPath(path, true), ec)) {
         if ((True(filter & DirEntryFilter::File) && entry.status().type() == fs::file_type::regular)
         || (True(filter & DirEntryFilter::Directory) && entry.status().type() == fs::file_type::directory)) {
-            if (!callback(entry)) {
+            if (!VisitPlain(callback, entry)) {
                 callback_error = true;
             }
         }
@@ -481,10 +493,10 @@ bool Exists(const fs::path& path) {
     if (Android::IsContentUri(path)) {
         return Android::Exists(path);
     } else {
-        return fs::exists(path, ec);
+        return fs::exists(HostPath(path), ec);
     }
 #else
-    return fs::exists(path, ec);
+    return fs::exists(HostPath(path), ec);
 #endif
 }
 
@@ -494,10 +506,10 @@ bool IsFile(const fs::path& path) {
     if (Android::IsContentUri(path)) {
         return !Android::IsDirectory(path);
     } else {
-        return fs::is_regular_file(path, ec);
+        return fs::is_regular_file(HostPath(path), ec);
     }
 #else
-    return fs::is_regular_file(path, ec);
+    return fs::is_regular_file(HostPath(path), ec);
 #endif
 }
 
@@ -507,10 +519,10 @@ bool IsDir(const fs::path& path) {
     if (Android::IsContentUri(path)) {
         return Android::IsDirectory(path);
     } else {
-        return fs::is_directory(path, ec);
+        return fs::is_directory(HostPath(path), ec);
     }
 #else
-    return fs::is_directory(path, ec);
+    return fs::is_directory(HostPath(path), ec);
 #endif
 }
 
@@ -544,7 +556,7 @@ bool SetCurrentDir(const fs::path& path) {
 fs::file_type GetEntryType(const fs::path& path) {
     std::error_code ec;
 
-    const auto file_status = fs::status(path, ec);
+    const auto file_status = fs::status(HostPath(path), ec);
 
     if (ec) {
         LOG_ERROR(Common_Filesystem, "Failed to retrieve the entry type of path={}, ec_message={}",
@@ -564,7 +576,7 @@ u64 GetSize(const fs::path& path) {
 
     std::error_code ec;
 
-    const auto file_size = fs::file_size(path, ec);
+    const auto file_size = fs::file_size(HostPath(path), ec);
 
     if (ec) {
         LOG_ERROR(Common_Filesystem, "Failed to retrieve the file size of path={}, ec_message={}",

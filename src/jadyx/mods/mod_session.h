@@ -16,7 +16,9 @@
 #include <functional>
 #include <future>
 #include <optional>
+#include <set>
 #include <string>
+#include <string_view>
 #include <thread>
 #include <utility>
 #include <vector>
@@ -86,6 +88,8 @@ public:
     /// The store and the downloads: applies what they finished and starts installing a finished
     /// download when nothing else runs. True when the page is worth drawing again.
     bool Tick();
+    /// The plugin loader and ARCropolis just started downloading for a mod: tells it once.
+    [[nodiscard]] bool TakeFrameworkNotice() { return std::exchange(framework_notice, false); }
     /// A download that failed, to tell the player once.
     std::optional<ModError> TakeNotice() { return std::exchange(notice, std::nullopt); }
 
@@ -149,12 +153,24 @@ private:
     void Analyze(ModsSnapshot& state) const;
     void InstallDownload(FinishedDownload download);
     void InstallPicked(ModsSnapshot& state, const std::vector<ModCandidate>& picked, std::stop_token stop);
+    /// Sends `state.error` to the error reports (mod logs) when it is one worth looking into: what
+    /// failed, the archive, `detail`, the longest path the install makes and, when nothing in the
+    /// archive installs, its first files. Jobs only.
+    void ReportProblem(const ModsSnapshot& state, std::string_view what, std::string_view detail,
+                       const std::vector<ModCandidate>& picked, const std::vector<ArchiveItem>& items);
+    /// Queues what the installed mods need to run and is not installed (mod_framework.h).
+    void QueueFramework();
+    /// After an install: the framework parts already there go on, above what the mod brought.
+    void RaiseFramework(ModsSnapshot& state);
+    /// The game's plugins have something to run them (jobs only).
+    bool HasLoader() const;
     /// The game's top RomFS folders, read on the first archive that needs them (jobs only).
     const std::vector<std::string>& RomFsTop();
 
     std::uint64_t title_id;
     std::string build_id;
     std::string game_path;
+    std::string game_name;
     std::optional<std::vector<std::string>> romfs_top;
     ModLibrary library;
     ModsSnapshot view;
@@ -165,6 +181,8 @@ private:
     bool folder_request{};
     bool changed{};
     bool checked_updates{};
+    bool framework_notice{};
+    std::set<std::string> framework_queued; ///< Keys asked for and not installed yet.
     std::optional<ModError> notice;
     ModStore store;
     ModDownloads downloads;

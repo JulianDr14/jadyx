@@ -13,6 +13,7 @@
 #include "common/permafrost.h"
 #include "common/settings.h"
 #include "core/arm/cpu_profile.h"
+#include "core/arm/debug.h"
 #include "core/arm/dynarmic/arm_dynarmic.h"
 #include "core/arm/dynarmic/arm_dynarmic_64.h"
 #include "core/arm/dynarmic/dynarmic_exclusive_monitor.h"
@@ -128,7 +129,11 @@ void DynarmicCallbacks64::InstructionCacheOperationRaised(Dynarmic::A64::Instruc
     case Dynarmic::A64::InstructionCacheOperation::InvalidateByVAToPoU: {
         static constexpr u64 ICACHE_LINE_SIZE = 64;
         const u64 cache_line_start = value & ~(ICACHE_LINE_SIZE - 1);
-        m_parent.InvalidateCacheRange(cache_line_start, ICACHE_LINE_SIZE);
+        if (g_icache_broadcast.load(std::memory_order_relaxed)) {
+            InvalidateInstructionCacheRange(m_process, cache_line_start, ICACHE_LINE_SIZE);
+        } else {
+            m_parent.InvalidateCacheRange(cache_line_start, ICACHE_LINE_SIZE);
+        }
         break;
     }
     case Dynarmic::A64::InstructionCacheOperation::InvalidateAllToPoU:

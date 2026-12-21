@@ -255,6 +255,13 @@ public:
     // Creates a new subdirectory with name name. Returns a pointer to the new directory or nullptr
     // if the operation failed.
     virtual VirtualDir CreateSubdirectory(std::string_view name) = 0;
+
+    // In a directory whose file at path comes from a read-only layer over a writable one, copies it
+    // to the writable one and returns the copy. nullptr when the file needs no copy.
+    virtual VirtualFile CopyForWriting([[maybe_unused]] std::string_view path) {
+        return nullptr;
+    }
+
     // Creates a new file with name name. Returns a pointer to the new file or nullptr if the
     // operation failed.
     virtual VirtualFile CreateFile(std::string_view name) = 0;

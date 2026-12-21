@@ -38,7 +38,9 @@ inline std::vector<std::string> MainFiles(const std::vector<ModFileEntry>& listi
     std::vector<const ModFileEntry*> game;
     for (const auto& file : listing) {
         const auto top = lowered(file.path.substr(0, file.path.find('/')));
-        if (top == "romfs" || top == "romfslite" || top == "romfs_ext" || top == "exefs") game.push_back(&file);
+        if (top == "romfs" || top == "romfslite" || top == "romfs_ext" || top == "exefs" ||
+            top == "sdmc")
+            game.push_back(&file);
     }
     std::stable_sort(game.begin(), game.end(),
                      [](const ModFileEntry* a, const ModFileEntry* b) { return a->bytes > b->bytes; });

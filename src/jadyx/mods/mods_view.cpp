@@ -54,7 +54,8 @@ std::wstring Parts(std::uint8_t parts) {
     std::wstring text;
     const std::pair<ModPart, Text> names[] = {
         {RomFs, Text::ModsPartRomFs}, {RomFsExt, Text::ModsPartRomFsExt}, {ExeFs, Text::ModsPartExeFs},
-        {Patch, Text::ModsPartPatch}, {Cheats, Text::ModsPartCheats}};
+        {Patch, Text::ModsPartPatch}, {Cheats, Text::ModsPartCheats},
+        {SdCard, Text::ModsPartSdCard}, {Plugin, Text::ModsPartPlugin}};
     for (const auto& [part, name] : names) {
         if (!(parts & part)) continue;
         if (!text.empty()) text += L" · ";
@@ -213,6 +214,7 @@ std::wstring Origin(const ModSource& source) {
     case SourceKind::Archive: return I18n::Format(Text::ModsSourceArchive, {Utf8ToUtf16(source.archive)});
     case SourceKind::GameBanana: return I18n::Format(Text::ModsSourceGameBananaFile, {Utf8ToUtf16(source.archive)});
     case SourceKind::Cnx: return I18n::Format(Text::ModsSourceCnxFile, {Utf8ToUtf16(source.archive)});
+    case SourceKind::GitHub: return L"GitHub: " + Utf8ToUtf16(source.archive);
     }
     return {};
 }

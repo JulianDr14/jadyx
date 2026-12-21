@@ -212,12 +212,16 @@ add_executable(jadyx WIN32
     mods/mod_archive.h
     mods/mod_downloads.cpp
     mods/mod_downloads.h
+    mods/mod_framework.cpp
+    mods/mod_framework.h
     mods/mod_inspect.cpp
     mods/mod_inspect.h
     mods/mod_installer.cpp
     mods/mod_installer.h
     mods/mod_layout.cpp
     mods/mod_layout.h
+    mods/mod_log.cpp
+    mods/mod_log.h
     mods/mod_manifest.cpp
     mods/mod_manifest.h
     mods/mod_model.h
@@ -257,6 +261,7 @@ add_executable(jadyx WIN32
     network/error_report.h
     network/online_rooms.cpp
     network/online_rooms.h
+    network/report_paths.h
     network/room_ping.h
     updates/package_validation.cpp
     updates/package_deployment.cpp

@@ -148,21 +148,66 @@ int main() {
         Check(!Plan({"Mod/romfs/save/a.bin"}).candidates[0].save, "romfs save folder");
     }
     {
-        // Skyline plugins alone: nothing that loads, and the player is told why.
-        const auto plugin = Plan({"x/atmosphere/contents/0100AAAABBBB0000/romfs/skyline/plugins/libx.nro",
-                                  "x/Script/tool.py", "x/README.txt"});
-        Check(plugin.candidates.empty() && plugin.need == ModNeed::Skyline, "skyline plugin");
+        // Plugins alone, with nothing to run them: the player is told why they do not install.
+        const std::vector<std::string> lone{"x/atmosphere/contents/0100AAAABBBB0000/romfs/skyline/plugins/libx.nro",
+                                            "x/Script/tool.py", "x/README.txt"};
+        Check(Plan(lone).candidates.empty() && Plan(lone).need == ModNeed::Skyline, "plugin without loader");
+        const auto with = PlanLayout({{lone[0], 10}}, Game, "x.zip", {}, true);
+        Check(with.candidates.size() == 1 && with.candidates[0].parts == Plugin, "plugin with a loader installed");
+        const auto brings = Plan({lone[0], "x/atmosphere/contents/0100AAAABBBB0000/exefs/subsdk9"});
+        Check(brings.candidates.size() == 1 && brings.candidates[0].parts == (Plugin | ExeFs), "brings its loader");
         // Beside a mod, the plugin is left out and the mod installs.
         const auto beside = Plan({"m/romfs/skyline/plugins/libx.nro", "m/romfs/Model/a.bfres", "m/exefs/a.ips"});
         Check(beside.candidates.size() == 1 && Targets(beside.candidates[0]) == V{"exefs/a.ips", "romfs/Model/a.bfres"} &&
                   beside.candidates[0].parts == (RomFs | Patch) && beside.candidates[0].bytes == 20,
               "plugin dropped");
-        // ARCropolis: its mods folder, or files packed in data.arc, even beside a plugin.
+        // ARCropolis does not run in this game.
         const auto arc = Plan({"atmosphere/contents/0100AAAABBBB0000/romfs/skyline/plugins/liby.nro",
                                "ultimate/mods/Pack/ui/a.bntx"});
         Check(arc.candidates.empty() && arc.need == ModNeed::Arcropolis, "arcropolis folder");
         const auto bare = Plan({"Skin/fighter/x/model/body/c04/def.nutexb", "Skin/ui/replace/a.bntx"});
         Check(bare.candidates.empty() && bare.need == ModNeed::Arcropolis, "arcropolis files");
+    }
+    {
+        // The game ARCropolis runs in.
+        char title[17];
+        std::snprintf(title, sizeof(title), "%016llX", static_cast<unsigned long long>(ArcropolisTitle));
+        const std::string contents = std::string{"atmosphere/contents/"} + title;
+        const auto arc = [&](std::vector<std::string> paths, const char* archive = "Pack.zip") {
+            std::vector<ArchiveItem> items;
+            for (auto& path : paths) items.push_back({std::move(path), 10});
+            return PlanLayout(items, title, archive).candidates;
+        };
+        // Laid out for the SD card: both halves are one mod.
+        auto mods = arc({contents + "/romfs/skyline/plugins/liby.nro", "ultimate/mods/Pack/ui/a.bntx",
+                         "ultimate/liby/settings.toml", "README.txt"});
+        Check(mods.size() == 1 && Targets(mods[0]) == V{"romfs/skyline/plugins/liby.nro",
+                  "sdmc/ultimate/liby/settings.toml", "sdmc/ultimate/mods/Pack/ui/a.bntx"} &&
+                  mods[0].parts == (Plugin | SdCard), "sd card layout");
+        // A loose mod keeps its folder's name, settings and code; its readme and pictures stay out.
+        mods = arc({"Skin/fighter/x/model/body/c04/def.nutexb", "Skin/config.json", "Skin/plugin.nro",
+                    "Skin/preview.webp", "Skin/readme.txt", "Skin/shot.png"});
+        Check(mods.size() == 1 && mods[0].name == "Skin" &&
+                  Targets(mods[0]) == V{"sdmc/ultimate/mods/Skin/config.json",
+                      "sdmc/ultimate/mods/Skin/fighter/x/model/body/c04/def.nutexb",
+                      "sdmc/ultimate/mods/Skin/plugin.nro", "sdmc/ultimate/mods/Skin/preview.webp"},
+              "loose mod");
+        // At the archive's top it is named after the archive; a hidden name would not load.
+        mods = arc({"stream;/sound/bgm/a.nus3audio", "ui/message/m.xmsbt"}, ".Music.zip");
+        Check(mods.size() == 1 && Targets(mods[0])[0] == "sdmc/ultimate/mods/Music/stream;/sound/bgm/a.nus3audio",
+              "loose at the top");
+        mods = arc({"Red/fighter/a.nutexb", "Blue/fighter/a.nutexb"});
+        Check(mods.size() == 2 && mods[0].name == "Blue" && mods[1].name == "Red", "variants");
+        // A plugin on its own, and a mod that is only code.
+        mods = arc({"libz.nro", "notes.md"});
+        Check(mods.size() == 1 && Targets(mods[0]) == V{"romfs/skyline/plugins/libz.nro"}, "loose plugin");
+        mods = arc({"Moveset/plugin.nro"});
+        Check(mods.size() == 1 && Targets(mods[0]) == V{"sdmc/ultimate/mods/Moveset/plugin.nro"}, "code mod");
+        // The loader's release.
+        mods = arc({"exefs/main.npdm", "exefs/subsdk9"}, "ozone.zip");
+        Check(mods.size() == 1 && mods[0].parts == ExeFs, "loader");
+        // Anything else is still no mod.
+        Check(arc({"readme.txt", "shots/a.png"}).empty(), "not a mod");
     }
     {
         Check(SafeRelativePath("a/b.txt"), "safe");
@@ -179,6 +224,9 @@ int main() {
               "reserved");
         Check(FolderName("Mod", {"mod", "Mod (2)"}) == "Mod (3)", "unique");
         Check(FolderName("", {}) == "Mod", "empty");
+        Check(FolderName("Crash Bandicoot - Definitive Edition", {}, 16) == "Crash Bandicoot" &&
+                  FolderName("Crash Bandicoot - Definitive Edition", {"crash bandicoot"}, 16) == "Crash Bandicoot (2)",
+              "short folder");
         const std::string accents = "Ñandú ";
         std::string long_name;
         for (int i = 0; i < 20; ++i) long_name += accents; // 7 bytes each with the space.

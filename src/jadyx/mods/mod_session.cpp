@@ -5,17 +5,21 @@
 #include <algorithm>
 #include <chrono>
 
+#include <fmt/format.h>
 #include <winrt/base.h>
 
+#include "common/fs/path_util.h"
 #include "common/logging.h"
 #include "core/file_sys/vfs/vfs.h"
 #include "jadyx/cheats/cheat_catalog.h"
 #include "jadyx/i18n/localization.h"
 #include "jadyx/mods/archive_volumes.h"
 #include "jadyx/mods/game_romfs.h"
+#include "jadyx/mods/mod_framework.h"
 #include "jadyx/mods/mod_inspect.h"
 #include "jadyx/mods/mod_settings.h"
 #include "jadyx/mods/mod_web.h"
+#include "jadyx/network/error_report.h"
 #include "jadyx/storage/storage_path.h"
 #include "jadyx/storage/utf8.h"
 #include "jadyx/storage/uwp_rom_storage.h"
@@ -38,6 +42,45 @@ fs::path InboxFolder() {
 std::string Utf8(const fs::path& path) {
     const auto text = path.u8string();
     return {text.begin(), text.end()};
+}
+
+const char* ErrorName(ModError error) {
+    switch (error) {
+    case ModError::None: return "none";
+    case ModError::NotAMod: return "not a mod";
+    case ModError::Encrypted: return "encrypted";
+    case ModError::Unreadable: return "unreadable";
+    case ModError::TooLarge: return "too large";
+    case ModError::Space: return "no space";
+    case ModError::Write: return "write failed";
+    case ModError::Cancelled: return "cancelled";
+    case ModError::Unavailable: return "source gone";
+    case ModError::Network: return "network";
+    case ModError::Checksum: return "checksum";
+    case ModError::NeedsSkyline: return "needs a plugin loader";
+    case ModError::NeedsArcropolis: return "ARCropolis mod for another game";
+    case ModError::NoSave: return "no save to replace";
+    }
+    return "unknown";
+}
+
+const char* SourceName(SourceKind kind) {
+    switch (kind) {
+    case SourceKind::Local: return "local";
+    case SourceKind::Archive: return "archive";
+    case SourceKind::GameBanana: return "GameBanana";
+    case SourceKind::Cnx: return "CNX";
+    case SourceKind::GitHub: return "GitHub";
+    }
+    return "unknown";
+}
+
+/// A download that is one plugin file, not an archive (smashline's release is a bare .nro).
+bool IsLonePlugin(std::string_view name) {
+    if (name.size() < 5 || name.find_first_of("/\\") != std::string_view::npos) return false;
+    auto end = std::string{name.substr(name.size() - 4)};
+    for (auto& c : end) c = c >= 'A' && c <= 'Z' ? static_cast<char>(c - 'A' + 'a') : c;
+    return end == ".nro";
 }
 
 fs::path Utf8Path(const std::string& text) {
@@ -112,6 +155,12 @@ ModError NothingIn(const LayoutPlan& plan) {
     return ModError::NotAMod;
 }
 
+std::vector<FrameworkMod> FrameworkView(const std::vector<InstalledMod>& mods) {
+    std::vector<FrameworkMod> view;
+    for (const auto& mod : mods) view.push_back({&mod.record, &mod.contents});
+    return view;
+}
+
 bool IsArchiveName(std::string_view name) {
     return Detail::ParseVolume(name).has_value();
 }
@@ -164,11 +213,11 @@ std::vector<StorageBrowserEntry> BrowseInternal(const fs::path& folder) {
 } // namespace
 
 ModSession::ModSession(std::uint64_t title_id_, std::string build_id_, std::string game_path_,
-                       std::string game_name, bool show_sensitive)
-    : title_id{title_id_}, build_id{std::move(build_id_)}, game_path{std::move(game_path_)},
+                       std::string game_name_, bool show_sensitive)
+    : title_id{title_id_}, build_id{std::move(build_id_)}, game_path{std::move(game_path_)}, game_name{game_name_},
       library{DefaultModPaths(), title_id_,
               {std::string{Cheats::OnlineGameplayMod}, std::string{Cheats::OnlineGraphicsMod}}},
-      store{title_id_, std::move(game_name), show_sensitive, DefaultModPaths().data},
+      store{title_id_, std::move(game_name_), show_sensitive, DefaultModPaths().data},
       downloads{Web::CacheFolder() / "downloads"} {
     Start(ModJob::Loading, [this](ModsSnapshot& state, std::stop_token) {
         ModDownloads::Trim(Web::CacheFolder() / "downloads");
@@ -228,6 +277,9 @@ ModJob ModSession::Poll() {
         for (const auto& mod : view.mods) records.push_back(mod.record);
         store.CheckUpdates(records);
     }
+    // Asked for when the page opens too: a download that failed is tried again.
+    if (finished == ModJob::Loading || (finished == ModJob::Installing && view.error == ModError::None))
+        QueueFramework();
     return finished;
 }
 
@@ -238,12 +290,67 @@ bool ModSession::Tick() {
     redraw |= downloads.Active() || store.Working();
     if (!Busy() && view.candidates.empty()) {
         if (auto finished = downloads.TakeFinished()) {
+            framework_queued.erase(finished->request.key);
             if (finished->error != ModError::None) notice = finished->error;
             else InstallDownload(std::move(*finished));
             redraw = true;
         }
     }
     return redraw;
+}
+
+void ModSession::QueueFramework() {
+    if (title_id != ArcropolisTitle) return;
+    const auto mods = FrameworkView(view.mods);
+    for (const auto& part : FrameworkParts) {
+        if (!NeedsFrameworkPart(mods, part) || FindFrameworkPart(mods, part) != std::string::npos ||
+            framework_queued.contains(std::string{part.key}))
+            continue;
+        DownloadRequest request;
+        request.key = part.key;
+        request.name = std::string{part.name} + ' ' + std::string{part.version};
+        request.title = request.name;
+        request.url = part.url;
+        request.sha256 = part.sha256;
+        request.size = part.bytes;
+        request.replace = OlderFrameworkPart(mods, part);
+        request.source = {SourceKind::GitHub, std::string{part.archive}, 0, 0, std::string{part.version}, 0,
+                          std::string{part.url}};
+        LOG_INFO(Frontend, "Mods: downloading {} for the installed mods", request.name);
+        framework_queued.insert(request.key);
+        downloads.Enqueue(std::move(request));
+        framework_notice = true;
+    }
+}
+
+void ModSession::RaiseFramework(ModsSnapshot& state) {
+    if (title_id != ArcropolisTitle || state.error != ModError::None || !NeedsFramework(FrameworkView(state.mods)))
+        return;
+    bool moved = false;
+    for (const auto& part : FrameworkParts) {
+        const auto index = FindFrameworkPart(FrameworkView(state.mods), part);
+        if (index == std::string::npos || !NeedsFrameworkPart(FrameworkView(state.mods), part)) continue;
+        // Nothing above it has its file: it is the one the game gets.
+        const bool shadowed = std::any_of(state.mods.begin(), state.mods.begin() + index, [&](const InstalledMod& mod) {
+            return mod.record.enabled &&
+                   std::find(mod.contents.files.begin(), mod.contents.files.end(), part.file) != mod.contents.files.end();
+        });
+        if (state.mods[index].record.enabled && !shadowed) continue;
+        std::vector<ModRecord> records;
+        for (const auto& mod : state.mods) records.push_back(mod.record);
+        if (!library.Promote(records, index)) return;
+        std::rotate(state.mods.begin(), state.mods.begin() + index, state.mods.begin() + index + 1);
+        state.mods.front().record.enabled = true;
+        LOG_INFO(Frontend, "Mods: {} moved above the mods that bring another copy", part.name);
+        moved = true;
+    }
+    if (moved) Analyze(state);
+}
+
+bool ModSession::HasLoader() const {
+    const auto paths = DefaultModPaths();
+    return HasPluginLoader(paths.load, Common::FS::GetEdenPath(Common::FS::EdenPath::SDMCDir), TitleFolder(title_id),
+                           DisabledFolders(paths, title_id));
 }
 
 bool ModSession::HasUpdate(std::size_t index) const {
@@ -362,13 +469,17 @@ void ModSession::Open(std::size_t row) {
         if (listing.error != ArchiveError::None) {
             LOG_WARNING(Frontend, "Mods: cannot read {}: {}", Utf16ToUtf8(file.name), listing.detail);
             state.error = FromArchiveError(listing.error);
+            ReportProblem(state, "cannot read the archive", listing.detail, {}, {});
             return;
         }
         const auto archive_name = fs::path{std::u8string{file.path.begin(), file.path.end()}}.filename();
-        auto plan = PlanLayout(listing.items, TitleFolder(title_id), Utf8(archive_name), RomFsTop());
+        auto plan = PlanLayout(listing.items, TitleFolder(title_id), Utf8(archive_name), RomFsTop(), HasLoader());
         LOG_INFO(Frontend, "Mods: {} ({}) has {} files, {} mods", Utf16ToUtf8(file.name), listing.format,
                  listing.items.size(), plan.candidates.size());
-        if (plan.candidates.empty()) state.error = NothingIn(plan);
+        if (plan.candidates.empty()) {
+            state.error = NothingIn(plan);
+            ReportProblem(state, "nothing in the archive installs", {}, {}, listing.items);
+        }
         state.candidates = std::move(plan.candidates);
     });
 }
@@ -408,13 +519,27 @@ void ModSession::InstallPicked(ModsSnapshot& state, const std::vector<ModCandida
     state.candidates.clear();
     state.updated = false;
     state.save = false;
-    {
+    std::string detail;
+    if (picked.size() == 1 && IsLonePlugin(state.origin.archive) && state.archive_volumes.size() == 1) {
+        // Not an archive: the file itself is the plugin.
+        auto records = library.Load(Now());
+        state.error = library.InstallFile(Utf8Path(state.archive_volumes.front()), picked.front(), state.origin,
+                                          records, Now(), detail);
+        state.installed = state.error == ModError::None ? 1 : 0;
+        if (state.error != ModError::None)
+            LOG_WARNING(Frontend, "Mods: plugin not installed: {}", detail);
+        else
+            LOG_INFO(Frontend, "Mods: installed the plugin {}", state.origin.archive);
+        if (state.error == ModError::None && !state.replace.empty()) {
+            state.error = library.Replace(records, state.replace, records.front().folder);
+            state.updated = state.error == ModError::None;
+        }
+    } else {
         auto volumes = OpenVolumes(state.archive_volumes);
         if (volumes.empty()) {
             state.error = ModError::Unavailable;
         } else if (picked.front().save) {
             // A save goes over the game's own: one of them, even when several were ticked.
-            std::string detail;
             state.error = library.InstallSave(volumes, picked.front(), stop,
                                               [this](std::uint64_t d, std::uint64_t t) { done = d; total = t; },
                                               detail);
@@ -426,7 +551,6 @@ void ModSession::InstallPicked(ModsSnapshot& state, const std::vector<ModCandida
                 LOG_WARNING(Frontend, "Mods: save not installed: {}", detail);
         } else {
             auto records = library.Load(Now());
-            std::string detail;
             state.error = library.Install(volumes, picked, state.origin, records, Now(), stop,
                                           [this](std::uint64_t d, std::uint64_t t) { done = d; total = t; },
                                           state.installed, detail);
@@ -444,6 +568,10 @@ void ModSession::InstallPicked(ModsSnapshot& state, const std::vector<ModCandida
             }
         }
     } // The archive closes before it may be deleted.
+    ReportProblem(state,
+                  !picked.empty() && picked.front().save ? std::string{"save not installed"}
+                                      : fmt::format("install stopped after {} of {}", state.installed, picked.size()),
+                  detail, picked, {});
     if (!state.downloaded.empty() && !KeepDownload(state.error)) {
         std::error_code ec;
         fs::remove(Utf8Path(state.downloaded), ec);
@@ -452,6 +580,45 @@ void ModSession::InstallPicked(ModsSnapshot& state, const std::vector<ModCandida
     state.replace.clear();
     state.origin_name.clear();
     Reload(state);
+    RaiseFramework(state);
+}
+
+void ModSession::ReportProblem(const ModsSnapshot& state, std::string_view what, std::string_view detail,
+                               const std::vector<ModCandidate>& picked, const std::vector<ArchiveItem>& items) {
+    // A cancel, a full console or a USB drive pulled out tell nothing about the mod.
+    if (state.error == ModError::None || state.error == ModError::Cancelled || state.error == ModError::Space ||
+        state.error == ModError::Unavailable)
+        return;
+    const auto& origin = state.origin;
+    std::string text = fmt::format("{}: {}\narchive: {} ({}", what, ErrorName(state.error), origin.archive,
+                                   SourceName(origin.kind));
+    if (origin.mod_id != 0) text += fmt::format(" #{}", origin.mod_id);
+    if (!origin.version.empty()) text += ", version " + origin.version;
+    text += ")\n";
+    if (!detail.empty()) text += fmt::format("detail: {}\n", detail);
+    // The longest path the install makes, as Windows counts it from the drive: a folder of the
+    // longest name a mod gets, then the file's path inside the mod.
+    const auto folder = library.FolderPath(std::string(ModFolderBytes, 'x')).native().size() + 1;
+    std::size_t longest = 0;
+    std::string longest_path;
+    for (const auto& candidate : picked) {
+        for (const auto& file : candidate.files) {
+            const auto length = folder + Utf8Path(file.to).native().size();
+            if (length > longest) {
+                longest = length;
+                longest_path = file.to;
+            }
+        }
+    }
+    if (longest != 0) text += fmt::format("longest path: {} chars (mod folder + {})\n", longest, longest_path);
+    if (!items.empty()) {
+        text += fmt::format("{} files, the first:\n", items.size());
+        for (std::size_t i = 0; i < items.size() && i < 20; ++i) text += "  " + items[i].path + '\n';
+    }
+    std::vector<ModRecord> records;
+    for (const auto& mod : state.mods) records.push_back(mod.record);
+    LOG_INFO(Frontend, "Mods: reporting the problem: {}", what);
+    ErrorReport::ModProblem(title_id, game_name, std::move(text), std::move(records));
 }
 
 const std::vector<std::string>& ModSession::RomFsTop() {
@@ -471,6 +638,15 @@ void ModSession::InstallDownload(FinishedDownload download) {
         state.replace = request.replace;
         state.downloaded = Utf8(download.file);
         state.installed = 0;
+        if (IsLonePlugin(request.source.archive)) {
+            ModCandidate plugin;
+            plugin.name = request.name;
+            plugin.files = {{request.source.archive, "romfs/skyline/plugins/" + request.source.archive, request.size}};
+            plugin.parts = Plugin;
+            plugin.bytes = request.size;
+            InstallPicked(state, {plugin}, stop);
+            return;
+        }
         const auto forget = [&] {
             std::error_code ec;
             fs::remove(download.file, ec);
@@ -489,16 +665,19 @@ void ModSession::InstallDownload(FinishedDownload download) {
         if (listing.error != ArchiveError::None) {
             LOG_WARNING(Frontend, "Mods: cannot read the download {}: {}", request.key, listing.detail);
             state.error = FromArchiveError(listing.error);
+            ReportProblem(state, "cannot read the download", listing.detail, {}, {});
             if (!KeepDownload(state.error)) forget();
             return;
         }
-        auto plan = PlanLayout(listing.items, TitleFolder(title_id), request.source.archive, RomFsTop());
+        auto plan = PlanLayout(listing.items, TitleFolder(title_id), request.source.archive, RomFsTop(),
+                               HasLoader());
         LOG_INFO(Frontend, "Mods: download {} has {} files, {} mods", request.key, listing.items.size(),
                  plan.candidates.size());
         if (plan.candidates.empty()) {
             for (std::size_t i = 0; i < listing.items.size() && i < 12; ++i)
                 LOG_INFO(Frontend, "Mods:   {}", listing.items[i].path);
             state.error = NothingIn(plan);
+            ReportProblem(state, "nothing in the download installs", {}, {}, listing.items);
             forget();
             return;
         }

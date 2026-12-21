@@ -9,6 +9,7 @@
 #include "common/assert.h"
 #include "common/fs/file.h"
 #include "common/fs/fs.h"
+#include "common/fs/path_util.h"
 #ifdef __ANDROID__
 #include "common/fs/fs_android.h"
 #endif
@@ -255,9 +256,9 @@ void IOFile::Open(const fs::path& path, FileAccessMode mode, FileType type, File
 
 #ifdef _WIN32
     if (flag != FileShareFlag::ShareNone) {
-        file = _wfsopen(path.c_str(), AccessModeToWStr(mode, type), ToWindowsFileShareFlag(flag));
+        file = _wfsopen(HostPath(path).c_str(), AccessModeToWStr(mode, type), ToWindowsFileShareFlag(flag));
     } else {
-        _wfopen_s(&file, path.c_str(), AccessModeToWStr(mode, type));
+        _wfopen_s(&file, HostPath(path).c_str(), AccessModeToWStr(mode, type));
     }
 #elif __ANDROID__
     if (Android::IsContentUri(path)) {
@@ -403,7 +404,7 @@ u64 IOFile::GetSize() const {
     } else {
         std::error_code ec;
 
-        file_size = fs::file_size(file_path, ec);
+        file_size = fs::file_size(HostPath(file_path), ec);
 
         if (ec) {
             LOG_ERROR(Common_Filesystem,
@@ -415,7 +416,7 @@ u64 IOFile::GetSize() const {
 #else
     std::error_code ec;
 
-    const auto file_size = fs::file_size(file_path, ec);
+    const auto file_size = fs::file_size(HostPath(file_path), ec);
 
     if (ec) {
         LOG_ERROR(Common_Filesystem, "Failed to retrieve the file size of path={}, ec_message={}",

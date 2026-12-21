@@ -6,8 +6,10 @@
 #include <cstdlib>
 #include <filesystem>
 #include <fstream>
+#include <algorithm>
 #include <chrono>
 #include <iterator>
+#include "common/fs/path_util.h"
 #include "jadyx/mods/mod_installer.h"
 #include "stored_zip.h"
 
@@ -85,7 +87,98 @@ int main() {
 
     // A folder deleted by hand drops from the list on the next load.
     fs::remove_all(title / "Manual (2)");
-    Check(library.Load(4).size() == 1, "vanished folder");
+    mods = library.Load(4);
+    Check(mods.size() == 1, "vanished folder");
+
+    // A long name gets a short folder, so the mod's own deep folders fit under Windows' 260
+    // characters; the list keeps the whole name.
+    auto long_volumes = TestArchives::Volumes(TestArchives::StoredZip({
+        {"Crash Bandicoot - Definitive Edition/romfs/a.bin", "a"}}));
+    const auto long_plan = PlanLayout(ListArchive(long_volumes).items, TitleFolder(Title), "long.zip");
+    Check(long_plan.candidates.size() == 1, "long plan");
+    Check(library.Install(long_volumes, long_plan.candidates, source, mods, 5, {}, {}, done, detail) == ModError::None,
+          "long install");
+    Check(mods[0].folder == "Crash Bandicoot" && mods[0].name == "Crash Bandicoot - Definitive Edition" &&
+              fs::exists(title / "Crash Bandicoot" / "romfs" / "a.bin"),
+          "short folder");
+    // An older version's long folder is renamed on the next load, and stays renamed.
+    fs::create_directories(title / "Crash Bandicoot - Definitive Edition (old)" / "romfs");
+    mods = library.Load(6);
+    const auto old = std::find_if(mods.begin(), mods.end(), [](const ModRecord& mod) {
+        return mod.name == "Crash Bandicoot - Definitive Edition (old)";
+    });
+    Check(old != mods.end() && old->folder == "Crash Bandicoot (2)" && fs::exists(title / "Crash Bandicoot (2)") &&
+              !fs::exists(title / "Crash Bandicoot - Definitive Edition (old)"),
+          "long folder shortened");
+    Check(library.Load(7) == mods, "shortening is stable");
+
+    // The same file installed twice: one copy stays, the newer, where the older was and off like it.
+    const auto copies = [&] {
+        return std::count_if(mods.begin(), mods.end(), [](const ModRecord& mod) {
+            return mod.name == "Crash Bandicoot - Definitive Edition";
+        });
+    };
+    const auto first_copy = std::find_if(mods.begin(), mods.end(), [](const ModRecord& mod) {
+        return mod.name == "Crash Bandicoot - Definitive Edition";
+    });
+    first_copy->enabled = false;
+    const auto first_place = first_copy - mods.begin();
+    Check(library.Save(mods), "save before the copy");
+    Check(library.Install(long_volumes, long_plan.candidates, source, mods, 9, {}, {}, done, detail) == ModError::None &&
+              copies() == 2,
+          "second copy");
+    mods = library.Load(10);
+    const auto kept = std::find_if(mods.begin(), mods.end(), [](const ModRecord& mod) {
+        return mod.name == "Crash Bandicoot - Definitive Edition";
+    });
+    Check(copies() == 1 && kept->installed == 9 && !kept->enabled && kept - mods.begin() == first_place,
+          "one copy kept");
+    // The older copy's folder is gone: one folder per mod (and the online cheats').
+    Check(fs::exists(title / kept->folder) &&
+              std::distance(fs::directory_iterator{title}, fs::directory_iterator{}) ==
+                  static_cast<std::ptrdiff_t>(mods.size() + 1),
+          "older copy deleted");
+    const auto other_version = [&] {
+        auto changed = source;
+        changed.version = "2";
+        return changed;
+    }();
+    Check(library.Install(long_volumes, long_plan.candidates, other_version, mods, 11, {}, {}, done, detail) ==
+                  ModError::None,
+          "other version");
+    mods = library.Load(12);
+    Check(copies() == 2, "another version is not a copy");
+    const auto staging = paths.data / "staging" / "0100AAAABBBB0000";
+    Check(!fs::exists(staging) || fs::is_empty(staging), "staging left empty");
+
+    // A mod whose own folders go past Windows' 260 characters installs and uninstalls whole.
+    std::string deep_dir;
+    for (int i = 0; i < 6; ++i) deep_dir += std::string(40, static_cast<char>('a' + i)) + '/';
+    auto deep_volumes = TestArchives::Volumes(TestArchives::StoredZip({{"Deep/romfs/" + deep_dir + "x.bin", "z"}}));
+    const auto deep_plan = PlanLayout(ListArchive(deep_volumes).items, TitleFolder(Title), "deep.zip");
+    Check(deep_plan.candidates.size() == 1, "deep plan");
+    mods = library.Load(13);
+    Check(library.Install(deep_volumes, deep_plan.candidates, source, mods, 13, {}, {}, done, detail) == ModError::None,
+          "deep install");
+    const auto deep_file = title / mods[0].folder / "romfs" / std::filesystem::path{deep_dir} / "x.bin";
+    Check(deep_file.native().size() > 260 && fs::exists(Common::FS::HostPath(deep_file)), "deep file in place");
+    const auto deep_folder = mods[0].folder;
+    Check(library.Remove(mods, deep_folder) == ModError::None && !fs::exists(title / deep_folder), "deep uninstall");
+
+    // A plugin that is one file, not an archive, becomes a mod of its own.
+    const auto lone = root / "libz.nro";
+    std::ofstream{lone, std::ios::binary} << "NRO0";
+    ModCandidate plugin;
+    plugin.name = "smashline 2.0.1";
+    plugin.files = {{"libz.nro", "romfs/skyline/plugins/libz.nro", 4}};
+    mods = library.Load(8);
+    const ModSource lone_source{SourceKind::GitHub, "libz.nro"};
+    Check(library.InstallFile(lone, plugin, lone_source, mods, 8, detail) == ModError::None, "lone plugin");
+    Check(mods[0].name == "smashline 2.0.1" && mods[0].source.archive == "libz.nro" &&
+              fs::file_size(title / mods[0].folder / "romfs" / "skyline" / "plugins" / "libz.nro") == 4,
+          "lone plugin in place");
+    plugin.files[0].to = "../escape.nro";
+    Check(library.InstallFile(lone, plugin, lone_source, mods, 8, detail) == ModError::NotAMod, "lone plugin path");
 
     // A save goes over the save of the profile that played last, keeping the files it does not
     // bring; the save as it was is backed up first. A game with no save has nowhere to put one.

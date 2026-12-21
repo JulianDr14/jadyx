@@ -184,6 +184,12 @@ Result VfsDirectoryServiceWrapper::RenameFile(const std::string& src_path_,
     std::string src_path(Common::FS::SanitizePath(src_path_));
     std::string dest_path(Common::FS::SanitizePath(dest_path_));
     auto src = backing->GetFileRelative(src_path);
+    if (src != nullptr && !src->IsWritable()) {
+        // A mod's file on the SD card keeps its name; the guest renames its own copy.
+        if (auto copy = backing->CopyForWriting(src_path)) {
+            src = std::move(copy);
+        }
+    }
     auto dst = backing->GetFileRelative(dest_path);
     if (Common::FS::GetParentPath(src_path) == Common::FS::GetParentPath(dest_path)) {
         // Use more-optimized vfs implementation rename.
@@ -261,6 +267,12 @@ Result VfsDirectoryServiceWrapper::OpenFile(FileSys::VirtualFile* out_file,
     auto file = backing->GetFileRelative(npath);
     if (file == nullptr) {
         return FileSys::ResultPathNotFound;
+    }
+    if (True(mode & FileSys::OpenMode::Write) && !file->IsWritable()) {
+        // A mod's file on the SD card: the guest writes to its own copy.
+        if (auto copy = backing->CopyForWriting(npath)) {
+            file = std::move(copy);
+        }
     }
 
     if (mode == FileSys::OpenMode::AllowAppend) {

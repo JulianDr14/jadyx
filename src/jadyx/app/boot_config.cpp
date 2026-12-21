@@ -54,6 +54,9 @@ void ParseBootConfigFile(const std::string& install_path, BootConfig& config) {
             } else if (line == "jit_shared_cache=1" || line == "jit_shared_cache=0") {
                 config.jit_shared_cache = line == "jit_shared_cache=1";
                 WriteDiag("boot.cfg: " + line);
+            } else if (line == "icache_broadcast=1" || line == "icache_broadcast=0") {
+                config.icache_broadcast = line == "icache_broadcast=1";
+                WriteDiag("boot.cfg: " + line);
             } else if (line == "spare_heaps=1" || line == "spare_heaps=0") {
                 config.spare_heaps = line == "spare_heaps=1";
                 WriteDiag("boot.cfg: " + line);
@@ -583,6 +586,7 @@ void ParseBootConfigFile(const std::string& install_path, BootConfig& config) {
                 line.starts_with("spare_heaps=") ||
                 line.starts_with("jit_thunks=") ||
                 line.starts_with("jit_shared_cache=") ||
+                line.starts_with("icache_broadcast=") ||
                 line.starts_with("gpu_unswizzle=") ||
                 line.starts_with("cached_staging=") ||
                 line.starts_with("cpu_texture_writes=") ||

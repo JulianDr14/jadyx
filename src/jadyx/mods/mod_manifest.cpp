@@ -12,7 +12,7 @@ using nlohmann::json;
 
 constexpr int SchemaVersion = 1;
 
-constexpr std::string_view SourceNames[] = {"local", "archive", "gamebanana", "cnx"};
+constexpr std::string_view SourceNames[] = {"local", "archive", "gamebanana", "cnx", "github"};
 
 std::string_view SourceName(SourceKind kind) {
     return SourceNames[static_cast<std::size_t>(kind)];
@@ -24,14 +24,13 @@ SourceKind SourceFromName(std::string_view name) {
     return SourceKind::Local;
 }
 
-/// Folder names are compared like Windows compares them: without case.
+} // namespace
+
 bool SameFolder(std::string_view a, std::string_view b) {
     const auto lower = [](char c) { return c >= 'A' && c <= 'Z' ? static_cast<char>(c - 'A' + 'a') : c; };
     return a.size() == b.size() &&
            std::equal(a.begin(), a.end(), b.begin(), [&](char x, char y) { return lower(x) == lower(y); });
 }
-
-} // namespace
 
 std::optional<std::vector<ModRecord>> ParseManifest(std::string_view text) {
     const json root = json::parse(text, nullptr, false);

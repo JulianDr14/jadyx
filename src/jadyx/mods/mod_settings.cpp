@@ -55,7 +55,7 @@ std::size_t ActiveMods(const ModPaths& paths, std::uint64_t title_id) {
 
 void ClearScratch(const ModPaths& paths) {
     std::error_code ec;
-    for (const char* kind : {"staging", "trash"}) std::filesystem::remove_all(paths.data / kind, ec);
+    for (const char* kind : {"staging", "trash"}) std::filesystem::remove_all(Common::FS::HostPath(paths.data / kind, true), ec);
 }
 
 } // namespace Jadyx::Mods
