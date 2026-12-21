@@ -6,6 +6,8 @@
 
 #include <algorithm>
 #include <cctype>
+#include <string>
+#include <string_view>
 #include <iostream>
 #include <sstream>
 #include "common/container/unordered_map.h"
@@ -229,6 +231,47 @@ private:
     ::Common::unordered_map<EmuPath, fs::path> legacy_paths;
 };
 
+namespace {
+#ifdef _WIN32
+constexpr std::wstring_view LongPrefix = L"\\\\?\\";
+#endif
+} // namespace
+
+fs::path HostPath(const fs::path& path, bool always) {
+#ifdef _WIN32
+    const auto& native = path.native();
+    if (native.starts_with(LongPrefix) || (!always && native.size() < LongPathFrom)) return path;
+    // Drive paths only ("Q:\\..."): the prefix turns off the API's own normalization, so the
+    // path is normalized here; relative paths and other schemes stay as they are.
+    if (!path.has_root_directory() || path.root_name().native().size() != 2 || path.root_name().native()[1] != L':')
+        return path;
+    auto normal = path.lexically_normal();
+    normal.make_preferred();
+    return fs::path{std::wstring{LongPrefix} + normal.native()};
+#else
+    (void)always;
+    return path;
+#endif
+}
+
+fs::path PlainPath(const fs::path& path) {
+#ifdef _WIN32
+    if (IsHostPath(path)) return fs::path{path.native().substr(LongPrefix.size())};
+#endif
+    return path;
+}
+
+bool IsHostPath(const fs::path& path) {
+#ifdef _WIN32
+    const auto& native = path.native();
+    return native.starts_with(LongPrefix) && native.size() > LongPrefix.size() + 1 &&
+           native[LongPrefix.size() + 1] == L':';
+#else
+    (void)path;
+    return false;
+#endif
+}
+
 bool ValidatePath(const fs::path& path) {
     if (path.empty()) {
         LOG_ERROR(Common_Filesystem, "Input path is empty, path={}", PathToUTF8String(path));
@@ -236,8 +279,10 @@ bool ValidatePath(const fs::path& path) {
     }
 
 #ifdef _WIN32
-    if (path.u16string().size() >= MAX_PATH) {
-        LOG_ERROR(Common_Filesystem, "Input path is too long, path={}", PathToUTF8String(path));
+    // HostPath takes longer paths past MAX_PATH; the API's own limit is 32767 code units.
+    if (const auto length = path.u16string().size(); length >= 32000) {
+        LOG_ERROR(Common_Filesystem, "Input path is too long ({} characters), path={}", length,
+                  PathToUTF8String(path));
         return false;
     }
 #else

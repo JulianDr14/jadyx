@@ -6,6 +6,7 @@
 
 #pragma once
 
+#include <cstddef>
 #include <filesystem>
 #include <vector>
 
@@ -70,6 +71,26 @@ enum EmuPath {
  * @returns True if the path is valid, false otherwise.
  */
 [[nodiscard]] bool ValidatePath(const std::filesystem::path& path);
+
+/**
+ * The path as the host's file API takes it past Windows' MAX_PATH (260 characters).
+ *
+ * On Windows, an absolute drive path of LongPathFrom characters or more (any length with `always`,
+ * for a folder whose contents may be deeper) gets the \\?\ prefix, normalized with backslashes:
+ * the API then takes up to 32767 characters. Shorter paths, other paths and other OSes are
+ * returned as they are, so only paths that would otherwise fail change. Callers keep the plain
+ * path for everything else (logs, the paths they hand out): see PlainPath.
+ */
+[[nodiscard]] std::filesystem::path HostPath(const std::filesystem::path& path, bool always = false);
+
+/// `path` without the \\?\ prefix HostPath adds; other paths as they are.
+[[nodiscard]] std::filesystem::path PlainPath(const std::filesystem::path& path);
+
+/// True when `path` carries the \\?\ prefix HostPath adds.
+[[nodiscard]] bool IsHostPath(const std::filesystem::path& path);
+
+/// The length from which HostPath prefixes a path (CreateDirectoryW stops at MAX_PATH - 12).
+inline constexpr std::size_t LongPathFrom = 240;
 
 #ifdef _WIN32
 template <typename Path>

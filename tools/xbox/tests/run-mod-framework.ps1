@@ -1,7 +1,8 @@
 # SPDX-FileCopyrightText: Copyright 2026 Jadyx Project
 # SPDX-License-Identifier: GPL-3.0-or-later
-# The mod manager's archive, installer, manifest, conflict and plugin loader tests, and the emulated
-# SD card with mods on top. Links objects and libraries an earlier app build left in -BuildDir.
+# The mod manager's archive, installer, manifest, conflict and plugin loader tests, paths past
+# Windows' 260 characters, and the emulated SD card with mods on top. Links objects and libraries
+# an earlier app build left in -BuildDir.
 param([string]$BuildDir = 'build-uwp-nolto')
 $ErrorActionPreference = 'Stop'
 $modsRoot = (Resolve-Path (Join-Path $PSScriptRoot '../../..')).Path
@@ -22,12 +23,17 @@ try {
     $modsArchiveLibs = "$BuildDir\externals\libarchive\archive_read.lib $BuildDir\_deps\zlib-build\zs.lib $BuildDir\_deps\zstd-build\lib\zstd_static.lib $BuildDir\_deps\xz-build\lzma.lib bcrypt.lib advapi32.lib"
     $modsVfs = "$BuildDir\src\core\CMakeFiles\core.dir\file_sys"
     $mods = 'src\jadyx\mods'
+    # The mod code reaches the host through common/fs/path_util (HostPath): its source, with the
+    # rest of common from the app build.
+    $modsCommon = "$BuildDir\src\common\common.lib $BuildDir\_deps\fmt-build\fmt.lib WindowsApp.lib ntdll.lib shell32.lib ole32.lib"
+    $modsPaths = 'src\common\fs\path_util.cpp'
     $modsTests = @(
         @{ Name = 'mod-layout'; Files = "$mods\mod_layout.cpp"; Link = '' },
         @{ Name = 'mod-manifest'; Files = "$mods\mod_manifest.cpp"; Link = '' },
-        @{ Name = 'mod-analysis'; Files = "$mods\mod_inspect.cpp"; Link = '' },
-        @{ Name = 'mod-installer'; Files = "$mods\mod_installer.cpp $mods\mod_archive.cpp $mods\mod_layout.cpp $mods\mod_manifest.cpp"; Link = $modsArchiveLibs },
-        @{ Name = 'mod-framework'; Files = "$mods\mod_framework.cpp $mods\mod_inspect.cpp"; Link = '' },
+        @{ Name = 'mod-analysis'; Files = "$mods\mod_inspect.cpp $modsPaths"; Link = $modsCommon },
+        @{ Name = 'mod-installer'; Files = "$mods\mod_installer.cpp $mods\mod_archive.cpp $mods\mod_layout.cpp $mods\mod_manifest.cpp $modsPaths"; Link = "$modsArchiveLibs $modsCommon" },
+        @{ Name = 'mod-framework'; Files = "$mods\mod_framework.cpp $mods\mod_inspect.cpp $modsPaths"; Link = $modsCommon },
+        @{ Name = 'long-paths'; Files = "src\common\fs\fs.cpp src\common\fs\file.cpp $modsPaths"; Link = $modsCommon },
         @{ Name = 'sd-overlay'; Files = "$modsVfs\sd_overlay.cpp.obj $modsVfs\vfs\vfs.cpp.obj $modsVfs\vfs\vfs_real.cpp.obj"; Link = "$BuildDir\src\common\common.lib $BuildDir\_deps\fmt-build\fmt.lib WindowsApp.lib ntdll.lib" }
     )
     foreach ($modsTest in $modsTests) {
