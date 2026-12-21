@@ -91,6 +91,12 @@ int main() {
     Write(sd / "atmosphere" / "contents" / title / "exefs" / "subsdk9", "x");
     Check(HasPluginLoader(load, sd, title, std::vector<std::string>{"L"}), "loader by hand");
 
+    // ozone's crash report: the header every boot writes is no crash.
+    Check(!ReportsCrash("") && !ReportsCrash("ozone crash report for this boot\n") &&
+              !ReportsCrash("ozone crash report for this boot\r\n\n"),
+          "header only");
+    Check(ReportsCrash("ozone crash report for this boot\n=== ozone: user exception ===\nPC: 0x1\n"), "crash");
+
     // Settings: complete the first time, the player's own kept later.
     const auto config = sd / "ultimate" / "arcropolis" / "config" / "18446744073709551615" / "7";
     Check(PrepareArcropolis(sd, ~0ull, 7), "settings");

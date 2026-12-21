@@ -76,6 +76,10 @@ std::string OlderFrameworkPart(std::span<const FrameworkMod> mods, const Framewo
 bool HasPluginLoader(const std::filesystem::path& load, const std::filesystem::path& sd,
                      const std::string& title_folder, std::span<const std::string> disabled);
 
+/// True when ozone's crash report (`sd:/ultimate/ozone/crash_report.txt`) tells of a crash. ozone
+/// rewrites it with a one-line header on every boot and only adds to it on an exception or abort.
+bool ReportsCrash(std::string_view report);
+
 /// Writes ARCropolis' settings for a user before the game starts, under its config folder
 /// `<sd>/ultimate/arcropolis/config`. First time: its defaults. Always: every mod in its folder is
 /// on (`legacy_discovery`; the manager is what turns mods on and off) and it does not update

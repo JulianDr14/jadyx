@@ -109,6 +109,7 @@ std::optional<Report> Describe() {
     std::error_code ec;
     if (const auto written = fs::last_write_time(CrashFile(), ec); !ec && written >= started) {
         report.crash = ReadWholeFile(CrashFile()).value_or("");
+        if (!ReportsCrash(report.crash)) report.crash.clear(); // The header every boot gets.
         if (report.crash.size() > CrashBytes) report.crash.resize(CrashBytes);
         HideUser(report.crash);
     }

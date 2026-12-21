@@ -26,6 +26,12 @@ bool NeedsFramework(std::span<const FrameworkMod> mods) {
     });
 }
 
+bool ReportsCrash(std::string_view report) {
+    constexpr std::string_view header = "ozone crash report for this boot";
+    if (report.starts_with(header)) report.remove_prefix(header.size());
+    return report.find_first_not_of(" \t\r\n") != std::string_view::npos;
+}
+
 bool NeedsFrameworkPart(std::span<const FrameworkMod> mods, const FrameworkPart& part) {
     if (!NeedsFramework(mods)) return false;
     if (!part.code_mods_only) return true;
