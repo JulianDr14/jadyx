@@ -6,8 +6,10 @@
 #include <cstdlib>
 #include <filesystem>
 #include <fstream>
+#include <algorithm>
 #include <chrono>
 #include <iterator>
+#include "common/fs/path_util.h"
 #include "jadyx/mods/mod_installer.h"
 #include "stored_zip.h"
 
@@ -85,7 +87,44 @@ int main() {
 
     // A folder deleted by hand drops from the list on the next load.
     fs::remove_all(title / "Manual (2)");
-    Check(library.Load(4).size() == 1, "vanished folder");
+    mods = library.Load(4);
+    Check(mods.size() == 1, "vanished folder");
+
+    // A long name gets a short folder, so the mod's own deep folders fit under Windows' 260
+    // characters; the list keeps the whole name.
+    auto long_volumes = TestArchives::Volumes(TestArchives::StoredZip({
+        {"Crash Bandicoot - Definitive Edition/romfs/a.bin", "a"}}));
+    const auto long_plan = PlanLayout(ListArchive(long_volumes).items, TitleFolder(Title), "long.zip");
+    Check(long_plan.candidates.size() == 1, "long plan");
+    Check(library.Install(long_volumes, long_plan.candidates, source, mods, 5, {}, {}, done, detail) == ModError::None,
+          "long install");
+    Check(mods[0].folder == "Crash Bandicoot" && mods[0].name == "Crash Bandicoot - Definitive Edition" &&
+              fs::exists(title / "Crash Bandicoot" / "romfs" / "a.bin"),
+          "short folder");
+    // An older version's long folder is renamed on the next load, and stays renamed.
+    fs::create_directories(title / "Crash Bandicoot - Definitive Edition (old)" / "romfs");
+    mods = library.Load(6);
+    const auto old = std::find_if(mods.begin(), mods.end(), [](const ModRecord& mod) {
+        return mod.name == "Crash Bandicoot - Definitive Edition (old)";
+    });
+    Check(old != mods.end() && old->folder == "Crash Bandicoot (2)" && fs::exists(title / "Crash Bandicoot (2)") &&
+              !fs::exists(title / "Crash Bandicoot - Definitive Edition (old)"),
+          "long folder shortened");
+    Check(library.Load(7) == mods, "shortening is stable");
+
+    // A mod whose own folders go past Windows' 260 characters installs and uninstalls whole.
+    std::string deep_dir;
+    for (int i = 0; i < 6; ++i) deep_dir += std::string(40, static_cast<char>('a' + i)) + '/';
+    auto deep_volumes = TestArchives::Volumes(TestArchives::StoredZip({{"Deep/romfs/" + deep_dir + "x.bin", "z"}}));
+    const auto deep_plan = PlanLayout(ListArchive(deep_volumes).items, TitleFolder(Title), "deep.zip");
+    Check(deep_plan.candidates.size() == 1, "deep plan");
+    mods = library.Load(13);
+    Check(library.Install(deep_volumes, deep_plan.candidates, source, mods, 13, {}, {}, done, detail) == ModError::None,
+          "deep install");
+    const auto deep_file = title / mods[0].folder / "romfs" / std::filesystem::path{deep_dir} / "x.bin";
+    Check(deep_file.native().size() > 260 && fs::exists(Common::FS::HostPath(deep_file)), "deep file in place");
+    const auto deep_folder = mods[0].folder;
+    Check(library.Remove(mods, deep_folder) == ModError::None && !fs::exists(title / deep_folder), "deep uninstall");
 
     // A save goes over the save of the profile that played last, keeping the files it does not
     // bring; the save as it was is backed up first. A game with no save has nowhere to put one.

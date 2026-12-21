@@ -224,6 +224,9 @@ int main() {
               "reserved");
         Check(FolderName("Mod", {"mod", "Mod (2)"}) == "Mod (3)", "unique");
         Check(FolderName("", {}) == "Mod", "empty");
+        Check(FolderName("Crash Bandicoot - Definitive Edition", {}, 16) == "Crash Bandicoot" &&
+                  FolderName("Crash Bandicoot - Definitive Edition", {"crash bandicoot"}, 16) == "Crash Bandicoot (2)",
+              "short folder");
         const std::string accents = "Ñandú ";
         std::string long_name;
         for (int i = 0; i < 20; ++i) long_name += accents; // 7 bytes each with the space.

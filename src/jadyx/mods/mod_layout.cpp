@@ -508,7 +508,7 @@ LayoutPlan PlanLayout(const std::vector<ArchiveItem>& items, std::string_view ti
     return result;
 }
 
-std::string FolderName(std::string_view name, const std::vector<std::string>& taken) {
+std::string FolderName(std::string_view name, const std::vector<std::string>& taken, std::size_t max_bytes) {
     std::string base;
     for (const char c : name) {
         const bool refused = static_cast<unsigned char>(c) < 0x20 ||
@@ -517,9 +517,9 @@ std::string FolderName(std::string_view name, const std::vector<std::string>& ta
     }
     const auto first = base.find_first_not_of(' ');
     base.erase(0, first == std::string::npos ? base.size() : first);
-    // At most 64 bytes, cut on a UTF-8 character boundary.
-    if (base.size() > 64) {
-        std::size_t cut = 64;
+    // At most max_bytes, cut on a UTF-8 character boundary.
+    if (base.size() > max_bytes) {
+        std::size_t cut = max_bytes;
         while (cut > 0 && (static_cast<unsigned char>(base[cut]) & 0xC0) == 0x80) --cut;
         base.resize(cut);
     }

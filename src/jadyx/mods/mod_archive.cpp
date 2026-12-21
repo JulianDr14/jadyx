@@ -9,6 +9,8 @@
 #include <archive.h>
 #include <archive_entry.h>
 
+#include "common/fs/path_util.h"
+
 namespace Jadyx::Mods {
 namespace {
 namespace fs = std::filesystem;
@@ -231,10 +233,11 @@ ArchiveError ExtractArchive(std::vector<std::unique_ptr<ArchiveSource>>& volumes
         const LayoutFile& file = *match->second;
         wanted.erase(match);
 
-        const auto target = destination / Utf8Path(file.to);
-        const auto partial = fs::path{target}.concat(L".part");
+        // Mods bring deep folders of their own: past 260 characters the host API needs HostPath.
+        const auto target = Common::FS::HostPath(destination / Utf8Path(file.to));
+        const auto partial = Common::FS::HostPath(fs::path{destination / Utf8Path(file.to)}.concat(L".part"));
         std::error_code ec;
-        fs::create_directories(target.parent_path(), ec);
+        fs::create_directories(Common::FS::HostPath(target.parent_path()), ec);
         std::ofstream out{partial, std::ios::binary | std::ios::trunc};
         if (!out) return fail(ArchiveError::Write, "cannot create " + file.to);
         const void* block = nullptr;

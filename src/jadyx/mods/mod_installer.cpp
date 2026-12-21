@@ -7,6 +7,7 @@
 #include <chrono>
 #include <cstdio>
 
+#include "common/fs/path_util.h"
 #include "jadyx/storage/atomic_file.h"
 #include "jadyx/mods/mod_manifest.h"
 
@@ -24,6 +25,11 @@ std::string Utf8(const fs::path& path) {
 
 fs::path Utf8Path(const std::string& text) {
     return fs::path{std::u8string{text.begin(), text.end()}};
+}
+
+/// A whole tree's path for the host API: an archive's folders can go past Windows' 260 characters.
+fs::path Long(const fs::path& path) {
+    return Common::FS::HostPath(path, true);
 }
 
 std::vector<std::string> FolderNames(const fs::path& root) {
@@ -78,15 +84,44 @@ fs::path ModLibrary::FolderPath(const std::string& folder) const {
 }
 
 fs::path ModLibrary::NewScratch(const char* kind) const {
+    // A short name: an archive's own folders go under it before the install moves them.
     static std::atomic<std::uint64_t> counter{};
-    const auto stamp = std::chrono::steady_clock::now().time_since_epoch().count();
-    return paths.data / kind / TitleFolder(title_id) /
-           (std::to_string(stamp) + '-' + std::to_string(counter++));
+    const auto parent = paths.data / kind / TitleFolder(title_id);
+    std::error_code ec;
+    for (;;) {
+        auto path = parent / std::to_string(counter++);
+        if (!fs::exists(path, ec)) return path;
+    }
+}
+
+std::vector<std::string> ModLibrary::TakenFolders() const {
+    // Every folder on disk counts, reserved ones included.
+    auto taken = FolderNames(TitleRoot());
+    taken.insert(taken.end(), reserved.begin(), reserved.end());
+    return taken;
+}
+
+bool ModLibrary::ShortenFolders(std::vector<ModRecord>& mods) const {
+    bool changed = false;
+    for (auto& mod : mods) {
+        if (mod.folder.size() <= ModFolderBytes) continue;
+        auto taken = TakenFolders();
+        std::erase_if(taken, [&](const std::string& folder) { return SameFolder(folder, mod.folder); });
+        const auto folder = FolderName(mod.name, taken, ModFolderBytes);
+        // A " (2)" past the limit is the shortest it gets.
+        if (SameFolder(folder, mod.folder)) continue;
+        std::error_code ec;
+        fs::rename(FolderPath(mod.folder), FolderPath(folder), ec);
+        if (ec) continue; // In use: tried again on the next load.
+        mod.folder = folder;
+        changed = true;
+    }
+    return changed;
 }
 
 void ModLibrary::ClearScratch() const {
     std::error_code ec;
-    for (const char* kind : {"staging", "trash"}) fs::remove_all(paths.data / kind / TitleFolder(title_id), ec);
+    for (const char* kind : {"staging", "trash"}) fs::remove_all(Long(paths.data / kind / TitleFolder(title_id)), ec);
 }
 
 std::uint64_t ModLibrary::FreeSpace() const {
@@ -102,7 +137,9 @@ std::vector<ModRecord> ModLibrary::Load(std::int64_t now) {
     if (const auto text = ReadWholeFile(ManifestPath())) {
         if (auto parsed = ParseManifest(*text)) mods = std::move(*parsed);
     }
-    if (Reconcile(mods, ModFolders(), now)) Save(mods);
+    bool changed = Reconcile(mods, ModFolders(), now);
+    changed |= ShortenFolders(mods);
+    if (changed) Save(mods);
     return mods;
 }
 
@@ -131,32 +168,37 @@ ModError ModLibrary::Install(std::vector<std::unique_ptr<ArchiveSource>>& volume
         const auto error = ExtractArchive(volumes, candidate.files, staging, limit, stop, step, &detail);
         std::error_code ec;
         if (error != ArchiveError::None) {
-            fs::remove_all(staging, ec);
+            fs::remove_all(Long(staging), ec);
             return FromArchiveError(error);
         }
-        // Every folder on disk counts, reserved ones included.
-        std::vector<std::string> taken = FolderNames(TitleRoot());
-        taken.insert(taken.end(), reserved.begin(), reserved.end());
-        const auto folder = FolderName(candidate.name, taken);
-        fs::create_directories(TitleRoot(), ec);
-        fs::rename(staging, FolderPath(folder), ec);
-        if (ec) {
-            detail = "cannot place " + folder + ": " + ec.message();
-            fs::remove_all(staging, ec);
-            return ModError::Write;
-        }
-        ModRecord record;
-        record.folder = folder;
-        record.name = candidate.name;
-        record.source = source;
-        record.installed = now;
-        mods.insert(mods.begin(), std::move(record));
-        if (!Save(mods)) {
-            detail = "cannot save the mod list";
-            return ModError::Write;
-        }
+        if (const auto placed = Place(staging, candidate.name, source, mods, now, detail); placed != ModError::None)
+            return placed;
         before += candidate.bytes;
         ++done;
+    }
+    return ModError::None;
+}
+
+ModError ModLibrary::Place(const fs::path& staging, const std::string& name, const ModSource& source,
+                           std::vector<ModRecord>& mods, std::int64_t now, std::string& detail) {
+    std::error_code ec;
+    const auto folder = FolderName(name, TakenFolders(), ModFolderBytes);
+    fs::create_directories(TitleRoot(), ec);
+    fs::rename(staging, FolderPath(folder), ec);
+    if (ec) {
+        detail = "cannot place " + folder + ": " + ec.message();
+        fs::remove_all(Long(staging), ec);
+        return ModError::Write;
+    }
+    ModRecord record;
+    record.folder = folder;
+    record.name = name;
+    record.source = source;
+    record.installed = now;
+    mods.insert(mods.begin(), std::move(record));
+    if (!Save(mods)) {
+        detail = "cannot save the mod list";
+        return ModError::Write;
     }
     return ModError::None;
 }
@@ -205,16 +247,16 @@ ModError ModLibrary::InstallSave(std::vector<std::unique_ptr<ArchiveSource>>& vo
     const auto staging = NewScratch("staging");
     std::error_code ec;
     fs::create_directories(staging.parent_path(), ec);
-    fs::copy(target, staging, fs::copy_options::recursive, ec);
+    fs::copy(Long(target), Long(staging), fs::copy_options::recursive, ec);
     if (ec) {
         detail = "cannot copy the save: " + ec.message();
-        fs::remove_all(staging, ec);
+        fs::remove_all(Long(staging), ec);
         return ModError::Write;
     }
     const auto limit = FreeSpace() > SpaceMargin ? FreeSpace() - SpaceMargin : 0;
     const auto error = ExtractArchive(volumes, save.files, staging, limit, stop, progress, &detail);
     if (error != ArchiveError::None) {
-        fs::remove_all(staging, ec);
+        fs::remove_all(Long(staging), ec);
         return FromArchiveError(error);
     }
     const auto stamp = std::chrono::duration_cast<std::chrono::seconds>(
@@ -224,7 +266,7 @@ ModError ModLibrary::InstallSave(std::vector<std::unique_ptr<ArchiveSource>>& vo
     fs::rename(target, backup, ec);
     if (ec) {
         detail = "cannot back up the save: " + ec.message();
-        fs::remove_all(staging, ec);
+        fs::remove_all(Long(staging), ec);
         return ModError::Write;
     }
     fs::rename(staging, target, ec);
@@ -232,7 +274,7 @@ ModError ModLibrary::InstallSave(std::vector<std::unique_ptr<ArchiveSource>>& vo
         detail = "cannot place the save: " + ec.message();
         std::error_code undo;
         fs::rename(backup, target, undo);
-        fs::remove_all(staging, undo);
+        fs::remove_all(Long(staging), undo);
         return ModError::Write;
     }
     return ModError::None;
@@ -249,7 +291,7 @@ ModError ModLibrary::Remove(std::vector<ModRecord>& mods, const std::string& fol
         fs::create_directories(trash.parent_path(), ec);
         fs::rename(path, trash, ec);
         if (ec) return ModError::Write;
-        fs::remove_all(trash, ec); // What is left goes with the next Load.
+        fs::remove_all(Long(trash), ec); // What is left goes with the next Load.
     }
     mods.erase(record);
     return Save(mods) ? ModError::None : ModError::Write;

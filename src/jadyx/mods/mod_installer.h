@@ -50,6 +50,11 @@ struct ModPaths {
     std::filesystem::path saves; ///< nand/: the emulated saves.
 };
 
+/// The longest name a mod's folder gets, in bytes. Windows paths stop at 260 characters, LocalState
+/// already takes about 90 and ARCropolis mods bring their own deep folders: the shown name is
+/// kept in the manifest, the folder only has to be told apart.
+inline constexpr std::size_t ModFolderBytes = 16;
+
 /// The game's title id as the loader names its folder: 16 upper-case hex digits.
 std::string TitleFolder(std::uint64_t title_id);
 
@@ -60,7 +65,8 @@ public:
     ModLibrary(ModPaths paths, std::uint64_t title_id, std::vector<std::string> reserved = {});
 
     /// The game's mods in priority order, after matching the manifest to the folders on disk
-    /// (and saving it when that changed). Also clears what a cut install or uninstall left.
+    /// (and saving it when that changed). Also clears what a cut install or uninstall left, and
+    /// renames folders longer than ModFolderBytes that older versions made.
     std::vector<ModRecord> Load(std::int64_t now);
     bool Save(const std::vector<ModRecord>& mods) const;
 
@@ -100,6 +106,10 @@ private:
     std::filesystem::path NewScratch(const char* kind) const;
     void ClearScratch() const;
     std::vector<std::string> ModFolders() const;
+    std::vector<std::string> TakenFolders() const;
+    bool ShortenFolders(std::vector<ModRecord>& mods) const;
+    ModError Place(const std::filesystem::path& staging, const std::string& name, const ModSource& source,
+                   std::vector<ModRecord>& mods, std::int64_t now, std::string& detail);
 
     ModPaths paths;
     std::uint64_t title_id;

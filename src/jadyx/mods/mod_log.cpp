@@ -83,7 +83,7 @@ bool Start(std::uint64_t title_id, std::array<std::uint64_t, 2> user) {
         fs::rename(folder / "jadyx_mods.txt", folder / "jadyx_mods_old.txt", ec);
         file.open(folder / "jadyx_mods.txt", std::ios::binary | std::ios::trunc);
         for (const auto& mod : session.mods)
-            file << (mod.enabled ? "on   " : "off  ") << mod.folder << " | " << mod.source.archive << ' '
+            file << (mod.enabled ? "on   " : "off  ") << mod.name << " | " << mod.source.archive << ' '
                  << mod.source.version << '\n';
         file << '\n' << std::flush;
         user_ids = {std::to_string(user[0]), std::to_string(user[1])};

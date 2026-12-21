@@ -12,6 +12,7 @@
 // sdmc/ folder, which the guest sees on its SD card; plugins go to romfs/skyline/plugins, where a
 // plugin loader finds them. What cannot work is named, to tell the player why it does not install.
 
+#include <cstddef>
 #include <cstdint>
 #include <string>
 #include <string_view>
@@ -71,9 +72,9 @@ LayoutPlan PlanLayout(const std::vector<ArchiveItem>& items, std::string_view ti
                       std::string_view archive_name, const std::vector<std::string>& romfs_top = {},
                       bool has_loader = false);
 
-/// A folder name under load/<title id>/ for `name`: no characters Windows refuses, no reserved
-/// device names, at most 64 characters, and none of `taken` (case-insensitive), adding " (2)"...
-std::string FolderName(std::string_view name, const std::vector<std::string>& taken);
+/// A folder name for `name`: no characters Windows refuses, no reserved device names, at most
+/// `max_bytes` bytes (cut on a UTF-8 boundary), and none of `taken` (case-insensitive), adding " (2)"...
+std::string FolderName(std::string_view name, const std::vector<std::string>& taken, std::size_t max_bytes = 64);
 
 /// True when `path` (an archive path) is safe to write under a folder: relative, no "." or ".."
 /// steps, no drive, no alternate data stream, no empty step.
