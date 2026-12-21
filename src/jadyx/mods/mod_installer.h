@@ -65,8 +65,9 @@ public:
     ModLibrary(ModPaths paths, std::uint64_t title_id, std::vector<std::string> reserved = {});
 
     /// The game's mods in priority order, after matching the manifest to the folders on disk
-    /// (and saving it when that changed). Also clears what a cut install or uninstall left, and
-    /// renames folders longer than ModFolderBytes that older versions made.
+    /// (and saving it when that changed). Also clears what a cut install or uninstall left, keeps
+    /// one copy of a file installed twice (the newer, in the older's place and state), and renames
+    /// folders longer than ModFolderBytes that older versions made.
     std::vector<ModRecord> Load(std::int64_t now);
     bool Save(const std::vector<ModRecord>& mods) const;
 
@@ -108,6 +109,7 @@ private:
     std::vector<std::string> ModFolders() const;
     std::vector<std::string> TakenFolders() const;
     bool ShortenFolders(std::vector<ModRecord>& mods) const;
+    bool DropDuplicates(std::vector<ModRecord>& mods);
     ModError Place(const std::filesystem::path& staging, const std::string& name, const ModSource& source,
                    std::vector<ModRecord>& mods, std::int64_t now, std::string& detail);
 

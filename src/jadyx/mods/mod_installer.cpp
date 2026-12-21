@@ -32,6 +32,14 @@ fs::path Long(const fs::path& path) {
     return Common::FS::HostPath(path, true);
 }
 
+/// The same file installed twice: the same mod from the same archive, in the same version.
+bool SameInstall(const ModRecord& a, const ModRecord& b) {
+    const auto& x = a.source;
+    const auto& y = b.source;
+    return x.kind != SourceKind::Local && !x.archive.empty() && x.kind == y.kind && x.archive == y.archive &&
+           x.mod_id == y.mod_id && x.file_id == y.file_id && x.version == y.version && a.name == b.name;
+}
+
 std::vector<std::string> FolderNames(const fs::path& root) {
     std::vector<std::string> names;
     std::error_code ec;
@@ -138,6 +146,7 @@ std::vector<ModRecord> ModLibrary::Load(std::int64_t now) {
         if (auto parsed = ParseManifest(*text)) mods = std::move(*parsed);
     }
     bool changed = Reconcile(mods, ModFolders(), now);
+    changed |= DropDuplicates(mods);
     changed |= ShortenFolders(mods);
     if (changed) Save(mods);
     return mods;
@@ -177,6 +186,24 @@ ModError ModLibrary::Install(std::vector<std::unique_ptr<ArchiveSource>>& volume
         ++done;
     }
     return ModError::None;
+}
+
+bool ModLibrary::DropDuplicates(std::vector<ModRecord>& mods) {
+    bool changed = false;
+    for (std::size_t i = 0; i < mods.size(); ++i) {
+        for (std::size_t j = i + 1; j < mods.size(); ++j) {
+            if (!SameInstall(mods[i], mods[j])) continue;
+            // The newer copy stays, where the player had the older one and on or off like it.
+            const bool second_newer = mods[j].installed > mods[i].installed;
+            const auto older = second_newer ? mods[i].folder : mods[j].folder;
+            const auto newer = second_newer ? mods[j].folder : mods[i].folder;
+            if (Replace(mods, older, newer) != ModError::None) return changed; // In use: next load.
+            changed = true;
+            i = std::size_t(-1); // The list moved: look again from the top.
+            break;
+        }
+    }
+    return changed;
 }
 
 ModError ModLibrary::Place(const fs::path& staging, const std::string& name, const ModSource& source,

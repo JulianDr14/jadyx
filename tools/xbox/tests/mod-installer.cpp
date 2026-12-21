@@ -112,6 +112,45 @@ int main() {
           "long folder shortened");
     Check(library.Load(7) == mods, "shortening is stable");
 
+    // The same file installed twice: one copy stays, the newer, where the older was and off like it.
+    const auto copies = [&] {
+        return std::count_if(mods.begin(), mods.end(), [](const ModRecord& mod) {
+            return mod.name == "Crash Bandicoot - Definitive Edition";
+        });
+    };
+    const auto first_copy = std::find_if(mods.begin(), mods.end(), [](const ModRecord& mod) {
+        return mod.name == "Crash Bandicoot - Definitive Edition";
+    });
+    first_copy->enabled = false;
+    const auto first_place = first_copy - mods.begin();
+    Check(library.Save(mods), "save before the copy");
+    Check(library.Install(long_volumes, long_plan.candidates, source, mods, 9, {}, {}, done, detail) == ModError::None &&
+              copies() == 2,
+          "second copy");
+    mods = library.Load(10);
+    const auto kept = std::find_if(mods.begin(), mods.end(), [](const ModRecord& mod) {
+        return mod.name == "Crash Bandicoot - Definitive Edition";
+    });
+    Check(copies() == 1 && kept->installed == 9 && !kept->enabled && kept - mods.begin() == first_place,
+          "one copy kept");
+    // The older copy's folder is gone: one folder per mod (and the online cheats').
+    Check(fs::exists(title / kept->folder) &&
+              std::distance(fs::directory_iterator{title}, fs::directory_iterator{}) ==
+                  static_cast<std::ptrdiff_t>(mods.size() + 1),
+          "older copy deleted");
+    const auto other_version = [&] {
+        auto changed = source;
+        changed.version = "2";
+        return changed;
+    }();
+    Check(library.Install(long_volumes, long_plan.candidates, other_version, mods, 11, {}, {}, done, detail) ==
+                  ModError::None,
+          "other version");
+    mods = library.Load(12);
+    Check(copies() == 2, "another version is not a copy");
+    const auto staging = paths.data / "staging" / "0100AAAABBBB0000";
+    Check(!fs::exists(staging) || fs::is_empty(staging), "staging left empty");
+
     // A mod whose own folders go past Windows' 260 characters installs and uninstalls whole.
     std::string deep_dir;
     for (int i = 0; i < 6; ++i) deep_dir += std::string(40, static_cast<char>('a' + i)) + '/';
