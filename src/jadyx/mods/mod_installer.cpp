@@ -230,6 +230,26 @@ ModError ModLibrary::Place(const fs::path& staging, const std::string& name, con
     return ModError::None;
 }
 
+ModError ModLibrary::InstallFile(const fs::path& file, const ModCandidate& candidate, const ModSource& source,
+                                 std::vector<ModRecord>& mods, std::int64_t now, std::string& detail) {
+    if (candidate.files.size() != 1 || !SafeRelativePath(candidate.files[0].to)) return ModError::NotAMod;
+    std::error_code ec;
+    const auto size = fs::file_size(file, ec);
+    if (ec) return ModError::Unavailable;
+    const auto free = FreeSpace();
+    if (free < SpaceMargin || size > free - SpaceMargin) return ModError::Space;
+    const auto staging = NewScratch("staging");
+    const auto target = staging / Utf8Path(candidate.files[0].to);
+    fs::create_directories(Long(target.parent_path()), ec);
+    if (!ec) fs::copy_file(file, Long(target), ec);
+    if (ec) {
+        detail = "cannot copy " + candidate.files[0].to + ": " + ec.message();
+        fs::remove_all(Long(staging), ec);
+        return ModError::Write;
+    }
+    return Place(staging, candidate.name, source, mods, now, detail);
+}
+
 fs::path ModLibrary::SaveFolder() const {
     // The save factory's layouts: user/save/0000000000000000/<user>/<title id>, and the newer
     // user/save/account/<user>/<title id>/0 that it prefers when it exists.

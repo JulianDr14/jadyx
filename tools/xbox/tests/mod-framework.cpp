@@ -55,6 +55,22 @@ int main() {
     second.enabled = false;
     Check(NeedsFramework(std::vector<FrameworkMod>{{&first, &a}}), "needs");
     Check(!NeedsFramework(std::vector<FrameworkMod>{{&second, &b}}), "off needs nothing");
+    // smashline only for a mod with its own code (a plugin.nro for ARCropolis to load).
+    const auto& smashline = FrameworkParts[2];
+    Check(smashline.code_mods_only && !FrameworkParts[0].code_mods_only, "smashline is for code");
+    Check(NeedsFrameworkPart(std::vector<FrameworkMod>{{&first, &a}}, FrameworkParts[0]) &&
+              !NeedsFrameworkPart(std::vector<FrameworkMod>{{&first, &a}}, smashline),
+          "skins need no smashline");
+    ModRecord moveset;
+    moveset.folder = "C";
+    ModContents code;
+    code.parts = SdCard;
+    code.listing = {{"sdmc/ultimate/mods/Mega/Plugin.nro", 10}};
+    Check(NeedsFrameworkPart(std::vector<FrameworkMod>{{&first, &a}, {&moveset, &code}}, smashline),
+          "a moveset needs smashline");
+    moveset.enabled = false;
+    Check(!NeedsFrameworkPart(std::vector<FrameworkMod>{{&first, &a}, {&moveset, &code}}, smashline),
+          "an off moveset does not");
     // The part is told by its file and size, whoever installed it.
     ModContents loader_files;
     loader_files.parts = ExeFs;

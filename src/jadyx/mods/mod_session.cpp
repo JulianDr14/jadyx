@@ -42,6 +42,14 @@ std::string Utf8(const fs::path& path) {
     return {text.begin(), text.end()};
 }
 
+/// A download that is one plugin file, not an archive (smashline's release is a bare .nro).
+bool IsLonePlugin(std::string_view name) {
+    if (name.size() < 5 || name.find_first_of("/\\") != std::string_view::npos) return false;
+    auto end = std::string{name.substr(name.size() - 4)};
+    for (auto& c : end) c = c >= 'A' && c <= 'Z' ? static_cast<char>(c - 'A' + 'a') : c;
+    return end == ".nro";
+}
+
 fs::path Utf8Path(const std::string& text) {
     return fs::path{std::u8string{text.begin(), text.end()}};
 }
@@ -261,9 +269,9 @@ bool ModSession::Tick() {
 void ModSession::QueueFramework() {
     if (title_id != ArcropolisTitle) return;
     const auto mods = FrameworkView(view.mods);
-    if (!NeedsFramework(mods)) return;
     for (const auto& part : FrameworkParts) {
-        if (FindFrameworkPart(mods, part) != std::string::npos || framework_queued.contains(std::string{part.key}))
+        if (!NeedsFrameworkPart(mods, part) || FindFrameworkPart(mods, part) != std::string::npos ||
+            framework_queued.contains(std::string{part.key}))
             continue;
         DownloadRequest request;
         request.key = part.key;
@@ -288,7 +296,7 @@ void ModSession::RaiseFramework(ModsSnapshot& state) {
     bool moved = false;
     for (const auto& part : FrameworkParts) {
         const auto index = FindFrameworkPart(FrameworkView(state.mods), part);
-        if (index == std::string::npos) continue;
+        if (index == std::string::npos || !NeedsFrameworkPart(FrameworkView(state.mods), part)) continue;
         // Nothing above it has its file: it is the one the game gets.
         const bool shadowed = std::any_of(state.mods.begin(), state.mods.begin() + index, [&](const InstalledMod& mod) {
             return mod.record.enabled &&
@@ -474,7 +482,22 @@ void ModSession::InstallPicked(ModsSnapshot& state, const std::vector<ModCandida
     state.candidates.clear();
     state.updated = false;
     state.save = false;
-    {
+    if (picked.size() == 1 && IsLonePlugin(state.origin.archive) && state.archive_volumes.size() == 1) {
+        // Not an archive: the file itself is the plugin.
+        auto records = library.Load(Now());
+        std::string detail;
+        state.error = library.InstallFile(Utf8Path(state.archive_volumes.front()), picked.front(), state.origin,
+                                          records, Now(), detail);
+        state.installed = state.error == ModError::None ? 1 : 0;
+        if (state.error != ModError::None)
+            LOG_WARNING(Frontend, "Mods: plugin not installed: {}", detail);
+        else
+            LOG_INFO(Frontend, "Mods: installed the plugin {}", state.origin.archive);
+        if (state.error == ModError::None && !state.replace.empty()) {
+            state.error = library.Replace(records, state.replace, records.front().folder);
+            state.updated = state.error == ModError::None;
+        }
+    } else {
         auto volumes = OpenVolumes(state.archive_volumes);
         if (volumes.empty()) {
             state.error = ModError::Unavailable;
@@ -538,6 +561,15 @@ void ModSession::InstallDownload(FinishedDownload download) {
         state.replace = request.replace;
         state.downloaded = Utf8(download.file);
         state.installed = 0;
+        if (IsLonePlugin(request.source.archive)) {
+            ModCandidate plugin;
+            plugin.name = request.name;
+            plugin.files = {{request.source.archive, "romfs/skyline/plugins/" + request.source.archive, request.size}};
+            plugin.parts = Plugin;
+            plugin.bytes = request.size;
+            InstallPicked(state, {plugin}, stop);
+            return;
+        }
         const auto forget = [&] {
             std::error_code ec;
             fs::remove(download.file, ec);

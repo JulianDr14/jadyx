@@ -4,8 +4,9 @@
 
 // What mods for ARCropolis need besides themselves: ARCropolis, which puts their files into the
 // game, and ozone, the loader that runs it (and any other plugin) inside the game. ARCropolis 4
-// dropped Skyline for ozone, which takes its place in the same files. Neither ships with the app:
-// the manager downloads the releases below from their authors' pages when a mod needs them, checks
+// dropped Skyline for ozone, which takes its place in the same files. Mods that bring their own
+// code (a plugin.nro, such as movesets) also need smashline, which their code calls. None ships
+// with the app: the manager downloads the releases below from their authors' pages when a mod needs them, checks
 // their SHA-256 and installs them as mods of the game, so they show in the list like the rest.
 //
 // A newer release is a new entry here once it was tried; never "latest", so every player runs the
@@ -32,6 +33,7 @@ struct FrameworkPart {
     std::uint64_t bytes;
     std::string_view file;    ///< The file that tells it is there, inside a mod's folder (lower case).
     std::uint64_t file_bytes; ///< That file's size in this version.
+    bool code_mods_only{};    ///< Needed only when a mod brings its own code (a plugin.nro).
 };
 
 inline constexpr FrameworkPart FrameworkParts[] = {
@@ -42,6 +44,11 @@ inline constexpr FrameworkPart FrameworkParts[] = {
      "https://github.com/Raytwo/ARCropolis/releases/download/v4.1.4/release.zip",
      "68231c750b2f19d9aabc0a6d3ef0e8f06923f99ef4330aa4345306b77b75929d", 1456205,
      "romfs/skyline/plugins/libarcropolis.nro", 2068480},
+    // A lone .nro, not an archive: installed as a plugin of its own.
+    {"framework-smashline", "smashline", "2.0.1", "libsmashline_plugin.nro",
+     "https://github.com/HDR-Development/smashline/releases/download/v2.0.1/libsmashline_plugin.nro",
+     "2ebbdba8eb7e10167a49e89c4a5a3b9a238a0b2db04c466e0e56927aca4c9068", 364544,
+     "romfs/skyline/plugins/libsmashline_plugin.nro", 364544, true},
 };
 
 /// An installed mod, as the checks below need it.
@@ -53,6 +60,10 @@ struct FrameworkMod {
 /// True when a mod that is on needs a loader: it has plugins or files for the SD card. The
 /// framework's own parts do not count.
 bool NeedsFramework(std::span<const FrameworkMod> mods);
+
+/// True when the mods that are on need `part`: any part when NeedsFramework, and the parts for
+/// code only when one of them brings a plugin.nro for ARCropolis to load.
+bool NeedsFrameworkPart(std::span<const FrameworkMod> mods, const FrameworkPart& part);
 
 /// The index of the installed mod that holds `part` in its version, or npos.
 std::size_t FindFrameworkPart(std::span<const FrameworkMod> mods, const FrameworkPart& part);

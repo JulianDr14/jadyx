@@ -652,7 +652,7 @@ const Catalog SpanishCatalog = MakeCatalog({
     {Text::ModsErrorNeedsArcropolis, L"Este mod es para ARCropolis, que no funciona en este juego."},
     {Text::ModsPartSdCard, L"Archivos de la SD"},
     {Text::ModsPartPlugin, L"Plugins de código"},
-    {Text::ModsFrameworkQueued, L"Descargando también ozone y ARCropolis, que este mod necesita para funcionar."},
+    {Text::ModsFrameworkQueued, L"Descargando también lo que este mod necesita para funcionar (ozone, ARCropolis o smashline)."},
     {Text::ModsErrorNoSave, L"Este juego aún no tiene partida: juégalo una vez y vuelve a instalar esta partida."},
     {Text::ModsPartSave, L"Partida guardada"},
     {Text::ModsSaveHint, L"Es una partida: reemplaza la partida actual de este juego, que se respalda antes."},

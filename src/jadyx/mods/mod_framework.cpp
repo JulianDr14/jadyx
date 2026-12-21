@@ -26,6 +26,18 @@ bool NeedsFramework(std::span<const FrameworkMod> mods) {
     });
 }
 
+bool NeedsFrameworkPart(std::span<const FrameworkMod> mods, const FrameworkPart& part) {
+    if (!NeedsFramework(mods)) return false;
+    if (!part.code_mods_only) return true;
+    return std::any_of(mods.begin(), mods.end(), [](const FrameworkMod& mod) {
+        if (!mod.record->enabled || mod.record->source.kind == SourceKind::GitHub) return false;
+        return std::any_of(mod.contents->listing.begin(), mod.contents->listing.end(), [](const ModFileEntry& file) {
+            const auto path = Lowered(file.path);
+            return path.starts_with("sdmc/") && (path.ends_with("/plugin.nro"));
+        });
+    });
+}
+
 std::size_t FindFrameworkPart(std::span<const FrameworkMod> mods, const FrameworkPart& part) {
     for (std::size_t i = 0; i < mods.size(); ++i)
         for (const auto& file : mods[i].contents->listing)

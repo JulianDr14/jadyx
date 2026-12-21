@@ -81,6 +81,11 @@ public:
                      std::vector<ModRecord>& mods, std::int64_t now, std::stop_token stop,
                      const ArchiveProgress& progress, std::size_t& done, std::string& detail);
 
+    /// Installs one file that is not an archive (a plugin's lone .nro) as a mod of its own, at
+    /// `candidate.files[0].to` inside it, at the top like Install.
+    ModError InstallFile(const std::filesystem::path& file, const ModCandidate& candidate, const ModSource& source,
+                         std::vector<ModRecord>& mods, std::int64_t now, std::string& detail);
+
     /// Deletes the mod's folder and its record.
     ModError Remove(std::vector<ModRecord>& mods, const std::string& folder);
 

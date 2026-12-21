@@ -165,6 +165,21 @@ int main() {
     const auto deep_folder = mods[0].folder;
     Check(library.Remove(mods, deep_folder) == ModError::None && !fs::exists(title / deep_folder), "deep uninstall");
 
+    // A plugin that is one file, not an archive, becomes a mod of its own.
+    const auto lone = root / "libz.nro";
+    std::ofstream{lone, std::ios::binary} << "NRO0";
+    ModCandidate plugin;
+    plugin.name = "smashline 2.0.1";
+    plugin.files = {{"libz.nro", "romfs/skyline/plugins/libz.nro", 4}};
+    mods = library.Load(8);
+    const ModSource lone_source{SourceKind::GitHub, "libz.nro"};
+    Check(library.InstallFile(lone, plugin, lone_source, mods, 8, detail) == ModError::None, "lone plugin");
+    Check(mods[0].name == "smashline 2.0.1" && mods[0].source.archive == "libz.nro" &&
+              fs::file_size(title / mods[0].folder / "romfs" / "skyline" / "plugins" / "libz.nro") == 4,
+          "lone plugin in place");
+    plugin.files[0].to = "../escape.nro";
+    Check(library.InstallFile(lone, plugin, lone_source, mods, 8, detail) == ModError::NotAMod, "lone plugin path");
+
     // A save goes over the save of the profile that played last, keeping the files it does not
     // bring; the save as it was is backed up first. A game with no save has nowhere to put one.
     auto save_volumes = TestArchives::Volumes(TestArchives::StoredZip({{"save_data/system_data.bin", "new"}}));

@@ -652,7 +652,7 @@ const Catalog EnglishCatalog = MakeCatalog({
     {Text::ModsErrorNeedsArcropolis, L"This mod is for ARCropolis, which doesn't run in this game."},
     {Text::ModsPartSdCard, L"SD card files"},
     {Text::ModsPartPlugin, L"Code plugins"},
-    {Text::ModsFrameworkQueued, L"Also downloading ozone and ARCropolis, which this mod needs to work."},
+    {Text::ModsFrameworkQueued, L"Also downloading what this mod needs to work (ozone, ARCropolis or smashline)."},
     {Text::ModsErrorNoSave, L"This game has no save yet: play it once, then install this save again."},
     {Text::ModsPartSave, L"Save data"},
     {Text::ModsSaveHint, L"This is a save: it replaces this game's current save, which is backed up first."},
