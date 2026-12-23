@@ -70,9 +70,12 @@ void SetForceMinMaxFilter(bool enabled); // d3d12_texture_cache.h
 void SetSkipMinMaxFilter(bool enabled); // d3d12_texture_cache.h
 void SetEmulateMinMaxFilter(bool enabled); // d3d12_texture_cache.h
 void SetAstcGpuFresh(bool enabled); // d3d12_texture_cache.h
+void SetDirectDepthColorCopy(bool enabled); // d3d12_texture_cache.h
 void SetGpuBasedValidation(bool enabled); // d3d12_device.h
 void SetDredEnabled(bool enabled);         // d3d12_device.h
 void SetGpuBreadcrumbsEnabled(bool enabled); // d3d12_device.h
+void SetHangDraw(u64 vertex_shader, u32 indices, bool skip); // d3d12_device.h
+void SetUploadCopyProbe(u32 split_kib, u64 skip_bytes);      // d3d12_device.h
 void SetCloseProbeEnabled(bool enabled);     // d3d12_device.h
 void SetPresentQueue(bool enabled);          // d3d12_device.h
 enum class BorderColorMode : u8; // d3d12_render_corrections.h: Exact, Steps8, BlackWhite

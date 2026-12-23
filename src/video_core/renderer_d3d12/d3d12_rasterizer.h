@@ -324,6 +324,11 @@ private:
     /// BindDrawState bound.
     /// Capture slots of an instance of the current indexed draw: its largest index plus one.
     [[nodiscard]] u32 TessIndexSlots() const;
+    /// boot.cfg hang_draw: whether this draw is the one a hang report named.
+    [[nodiscard]] bool IsHangDraw(const GraphicsPipeline& pipeline, const DrawParams& params) const;
+    /// Logs the guest positions the hang draw reads: count, non-finite and huge values, bounds.
+    void DumpHangDraw(const DrawParams& params);
+    u32 hang_draw_dumps{};
     void RecordTessellatedDraw(GraphicsPipeline& pipeline, const PipelineBindings& bindings,
                                const DrawParams& params);
     /// The guest root arguments of the draw, as compute ones, for its control shader.

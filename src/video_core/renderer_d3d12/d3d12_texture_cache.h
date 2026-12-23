@@ -871,6 +871,10 @@ void SetStencilBlitVerify(bool enabled);
 void SetAstcGpuSync(bool enabled);
 /// Diagnostic: new scratch resources for every GPU ASTC upload (no reuse between images).
 void SetAstcGpuFresh(bool enabled);
+/// boot.cfg "depth_color_copy=direct": copies between a depth image and a color one (R16 texels
+/// read as D16, R32F as D32F) use CopyTextureRegion directly, as before, instead of going
+/// through a buffer. The direct copy hung the GPU on AMD (PC and Series). For A/B only.
+void SetDirectDepthColorCopy(bool enabled);
 /// Diagnostic ("min_max_filter=force"): filtered MIN/MAX sampler reductions go to the hardware
 /// even when the device reports no support for them. Applies to runtimes created from now on.
 void SetForceMinMaxFilter(bool enabled);

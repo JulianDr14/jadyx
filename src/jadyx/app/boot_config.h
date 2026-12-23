@@ -137,6 +137,13 @@ struct BootConfig {
     /// GPU-written breadcrumbs around every command ("gpu_breadcrumbs=1", turns dred on): a hang
     /// report names the command the GPU never finished. Slows the GPU down.
     bool gpu_breadcrumbs{};
+    /// "hang_draw=<VS hex>:<indices>" and "hang_skip=1": see D3D12::SetHangDraw.
+    u64 hang_draw_vs{};
+    u32 hang_draw_indices{};
+    bool hang_skip{};
+    /// "copy_split_kib=N" and "hang_copy_skip=<bytes>": see D3D12::SetUploadCopyProbe.
+    u32 copy_split_kib{};
+    u64 hang_copy_skip{};
     /// Each command also closed alone on a scratch list ("close_probe=1"): names the call that
     /// fails a command list's Close. Slow, diagnostic only.
     bool close_probe{};
@@ -434,6 +441,8 @@ struct BootConfig {
     bool log_export_gate{};
     bool astc_sync{};
     bool astc_fresh{};
+    /// "depth_color_copy=direct": see D3D12::SetDirectDepthColorCopy.
+    bool direct_depth_color_copy{};
     /// Played by hand ("play=1"): runs until the app is closed, without frame dumps or draw trace.
     bool play{};
     /// Every minute of play, the process heaps and the memory map ("memory_audit=0" turns it off):

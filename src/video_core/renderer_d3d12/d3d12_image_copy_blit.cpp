@@ -4,6 +4,7 @@
 #include "video_core/renderer_d3d12/d3d12_texture_cache_internal.h"
 
 #include <algorithm>
+#include <atomic>
 #include <iterator>
 #include <utility>
 #include <boost/container/small_vector.hpp>
@@ -24,6 +25,20 @@ namespace D3D12 {
 using namespace TextureDetail;
 
 namespace {
+std::atomic<bool> direct_depth_color_copy{false};
+
+/// One side a depth-stencil resource and the other a color one, neither multisampled. Vulkan
+/// forbids image copies between the two and vkd3d moves them through a buffer; a direct
+/// CopyTextureRegion into a depth image hung the GPU (DEVICE_HUNG) on AMD, PC and Series.
+bool MixesDepthAndColor(const Image& dst, const Image& src) {
+    const D3D12_RESOURCE_DESC dst_desc = dst.Handle()->GetDesc();
+    const D3D12_RESOURCE_DESC src_desc = src.Handle()->GetDesc();
+    const bool dst_depth = (dst_desc.Flags & D3D12_RESOURCE_FLAG_ALLOW_DEPTH_STENCIL) != 0;
+    const bool src_depth = (src_desc.Flags & D3D12_RESOURCE_FLAG_ALLOW_DEPTH_STENCIL) != 0;
+    return dst_depth != src_depth && dst_desc.SampleDesc.Count == 1 &&
+           src_desc.SampleDesc.Count == 1;
+}
+
 /// CopyTextureRegion copies a depth-stencil or multisampled subresource only whole: offsets 0
 /// and no source box (its documented remarks). Anything else invalidates the command list.
 bool CopiedWhole(const Image& image) {
@@ -200,6 +215,13 @@ void TextureCacheRuntime::CopyImage(Image& dst, Image& src, std::span<const Imag
         CopyThroughBuffer(dst, src, copies);
         return;
     }
+    if (MixesDepthAndColor(dst, src) &&
+        !direct_depth_color_copy.load(std::memory_order_relaxed)) [[unlikely]] {
+        // The color side goes to a pooled buffer and the depth side reads it whole: two copies
+        // of one subresource, no new resources once the pool is warm.
+        CopyThroughBuffer(dst, src, copies);
+        return;
+    }
     const bool whole_only = CopiedWhole(src) || CopiedWhole(dst);
     for (const auto& copy : copies) {
         if (whole_only && !CoversSubresources(dst, src, copy)) {
@@ -369,6 +391,10 @@ bool TextureCacheRuntime::CopyDecodedBlocks(Image& dst, Image& src,
     }
     return true;
 }
+void SetDirectDepthColorCopy(bool enabled) {
+    direct_depth_color_copy.store(enabled, std::memory_order_relaxed);
+}
+
 void TextureCacheRuntime::CopyThroughBuffer(Image& dst, Image& src,
                                             std::span<const ImageCopy> copies) {
     const u32 texel_bytes = VideoCore::Surface::BytesPerBlock(src.TransferFormat().copy_format);

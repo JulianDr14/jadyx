@@ -361,9 +361,12 @@ void ApplyBootConfig(const BootConfig& config, const BootSurface& surface, bool 
     D3D12::SetDxilDiskCacheEnabled(config.dxil_cache);
     D3D12::SetAstcGpuSync(config.astc_sync);
     D3D12::SetAstcGpuFresh(config.astc_fresh);
+    D3D12::SetDirectDepthColorCopy(config.direct_depth_color_copy);
     D3D12::SetDescriptorRemovalChecks(config.descriptor_checks);
     D3D12::SetDredEnabled(config.dred);
     D3D12::SetGpuBreadcrumbsEnabled(config.gpu_breadcrumbs);
+    D3D12::SetHangDraw(config.hang_draw_vs, config.hang_draw_indices, config.hang_skip);
+    D3D12::SetUploadCopyProbe(config.copy_split_kib, config.hang_copy_skip);
     D3D12::SetCloseProbeEnabled(config.close_probe);
     D3D12::SetPipelineEviction(config.pso_eviction);
     D3D12::SetPipelinePrewarm(config.pso_prewarm);

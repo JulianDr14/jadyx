@@ -3,6 +3,7 @@
 
 #pragma once
 
+#include <algorithm>
 #include <array>
 #include <optional>
 #include <span>
@@ -476,6 +477,21 @@ public:
         if (!ValidCopyBufferRegion(dst, dst_offset, src, src_offset, bytes)) {
             return;
         }
+        // boot.cfg hang_copy_skip / copy_split_kib: GPU hang diagnostics.
+        if (const u64 skip = HangCopySkip(); skip != 0 && bytes == skip) [[unlikely]] {
+            return;
+        }
+        if (const u64 split = CopySplitBytes(); split != 0 && bytes > split) [[unlikely]] {
+            for (UINT64 done = 0; done < bytes; done += split) {
+                CopyBufferRegionOne(dst, dst_offset + done, src, src_offset + done,
+                                    (std::min)(split, bytes - done));
+            }
+            return;
+        }
+        CopyBufferRegionOne(dst, dst_offset, src, src_offset, bytes);
+    }
+    void CopyBufferRegionOne(ID3D12Resource* dst, UINT64 dst_offset, ID3D12Resource* src,
+                             UINT64 src_offset, UINT64 bytes) {
         const u64 token = GpuDiagnosticsEnabled() ? TraceGpuDetail(fmt::format("CopyBuffer dst={} offset={} src={} offset={} bytes={}",
             static_cast<void*>(dst), dst_offset, static_cast<void*>(src), src_offset, bytes)) : 0;
         Breadcrumb(token, false);

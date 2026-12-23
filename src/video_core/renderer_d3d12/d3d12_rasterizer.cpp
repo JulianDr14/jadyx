@@ -4,7 +4,9 @@
 #include <algorithm>
 #include <array>
 #include <atomic>
+#include <cfloat>
 #include <chrono>
+#include <cmath>
 #include <cstring>
 #include <optional>
 #include <span>
@@ -715,6 +717,17 @@ void RasterizerD3D12::RecordDraw(GraphicsPipeline& pipeline,
         VideoCore::Perf::Add(VideoCore::Perf::Counter::TessDraws, 1);
         RecordTessellatedDraw(pipeline, bindings, params);
     } else {
+        if (IsHangDraw(pipeline, params)) [[unlikely]] {
+            // A few dumps: the mesh can change between frames.
+            if (hang_draw_dumps < 4) {
+                ++hang_draw_dumps;
+                DumpHangDraw(params);
+            }
+            if (GetHangDraw().skip) {
+                texture_runtime.FinishCompatibleDrawTargets(framebuffer);
+                return;
+            }
+        }
         query_runtime.PrepareDraw(maxwell3d->regs.zpass_pixel_count_enable);
         const ConditionalRendering::Scope predicate{conditional_rendering, cmd};
         // Glitch hunt: the queries the guest's own counters leave free, around this draw only.
@@ -796,6 +809,103 @@ void RasterizerD3D12::RecordTessellatedDraw(GraphicsPipeline& pipeline,
     }
     // The emulation's topologies are tracked in command_state.topology: not another pass's writes.
     command_state.writes_seen = cmd->GraphicsWrites();
+}
+
+bool RasterizerD3D12::IsHangDraw(const GraphicsPipeline& pipeline,
+                                 const DrawParams& params) const {
+    const HangDraw& hang = GetHangDraw();
+    return hang.vertex_shader != 0 && params.is_indexed &&
+           pipeline.Key().unique_hashes[1] == hang.vertex_shader &&
+           (hang.indices == 0 || params.num_vertices == hang.indices);
+}
+
+void RasterizerD3D12::DumpHangDraw(const DrawParams& params) {
+    const auto& regs = maxwell3d->regs;
+    const auto& draw_state = maxwell3d->draw_manager.draw_state;
+    const auto& index_buffer = draw_state.index_buffer;
+    const size_t size = index_buffer.FormatSizeInBytes();
+    if (!draw_state.inline_index_draw_indexes.empty() || size == 0) {
+        LOG_WARNING(Render, "hang_draw: inline or unknown indices (size {}), not dumped", size);
+        return;
+    }
+    std::vector<u8> indices(size_t{params.num_vertices} * size);
+    gpu_memory->ReadBlockUnsafe(index_buffer.IndexStart(), indices.data(), indices.size());
+    u64 low = ~u64{0};
+    u64 high = 0;
+    u64 restarts = 0;
+    for (size_t offset = 0; offset + size <= indices.size(); offset += size) {
+        u64 value = 0;
+        std::memcpy(&value, indices.data() + offset, size);
+        if (value == (size == 4 ? 0xFFFFFFFFull : size == 2 ? 0xFFFFull : 0xFFull)) {
+            ++restarts;
+            continue;
+        }
+        low = std::min(low, value);
+        high = std::max(high, value);
+    }
+    // The position: the first attribute read from a buffer (the shader reads one).
+    size_t attribute = 0;
+    while (attribute < Maxwell::NumVertexAttributes &&
+           regs.vertex_attrib_format[attribute].constant != 0) {
+        ++attribute;
+    }
+    if (attribute == Maxwell::NumVertexAttributes || low > high) {
+        LOG_WARNING(Render, "hang_draw: no buffer attribute or no index (min {} max {})", low, high);
+        return;
+    }
+    const auto& format = regs.vertex_attrib_format[attribute];
+    const auto& stream = regs.vertex_streams[format.buffer];
+    const u32 stride = stream.stride;
+    const bool float3 = format.type == Maxwell::VertexAttribute::Type::Float &&
+                        (format.size == Maxwell::VertexAttribute::Size::Size_R32_G32_B32 ||
+                         format.size == Maxwell::VertexAttribute::Size::Size_R32_G32_B32_A32);
+    const s64 first = static_cast<s64>(low) + static_cast<s64>(params.base_vertex);
+    const u64 count = high - low + 1;
+    std::string header = fmt::format(
+        "hang_draw: indices {} first {} base {} ib {:x} size {} | index min {} max {} restarts {} | "
+        "attr {} buffer {} offset {} size {} type {} | stream {:x} stride {} enabled {}",
+        params.num_vertices, params.first_index, params.base_vertex, index_buffer.IndexStart(),
+        size, low, high, restarts, attribute, format.buffer.Value(), format.offset.Value(),
+        static_cast<u32>(format.size.Value()), static_cast<u32>(format.type.Value()),
+        stream.Address(), stride, stream.IsEnabled());
+    if (!float3 || stride < 12 || first < 0 || count > (u64{1} << 20)) {
+        LOG_WARNING(Render, "{} | positions not dumped", header);
+        return;
+    }
+    std::vector<u8> vertices(count * stride);
+    gpu_memory->ReadBlockUnsafe(stream.Address() + static_cast<u64>(first) * stride,
+                                vertices.data(), vertices.size());
+    u64 non_finite = 0;
+    u64 huge = 0;
+    std::array<f32, 3> min_pos{FLT_MAX, FLT_MAX, FLT_MAX};
+    std::array<f32, 3> max_pos{-FLT_MAX, -FLT_MAX, -FLT_MAX};
+    std::string bad;
+    for (u64 vertex = 0; vertex < count; ++vertex) {
+        std::array<f32, 3> pos;
+        std::memcpy(pos.data(), vertices.data() + vertex * stride + format.offset, sizeof(pos));
+        bool vertex_bad = false;
+        for (size_t c = 0; c < 3; ++c) {
+            if (!std::isfinite(pos[c])) {
+                ++non_finite;
+                vertex_bad = true;
+                continue;
+            }
+            if (std::abs(pos[c]) > 1.0e5f) {
+                ++huge;
+                vertex_bad = true;
+            }
+            min_pos[c] = std::min(min_pos[c], pos[c]);
+            max_pos[c] = std::max(max_pos[c], pos[c]);
+        }
+        if (vertex_bad && bad.size() < 600) {
+            bad += fmt::format(" v{}=({},{},{})", low + vertex, pos[0], pos[1], pos[2]);
+        }
+    }
+    LOG_WARNING(Render,
+                "{} | {} vertices, {} non-finite and {} huge (>1e5) components, bounds "
+                "({},{},{})-({},{},{}){}{}",
+                header, count, non_finite, huge, min_pos[0], min_pos[1], min_pos[2], max_pos[0],
+                max_pos[1], max_pos[2], bad.empty() ? "" : " | bad:", bad);
 }
 
 u32 RasterizerD3D12::TessIndexSlots() const {

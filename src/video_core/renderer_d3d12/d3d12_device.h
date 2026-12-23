@@ -85,6 +85,21 @@ u64 TraceGpuDetail(std::string_view description);
 /// DRED keeps no breadcrumbs on the console. A finish marker waits for the work before it, which
 /// costs GPU overlap, so this is diagnostic only.
 void SetGpuBreadcrumbsEnabled(bool enabled);
+/// boot.cfg "hang_draw=<VS hex>:<indices>": the draw a GPU hang report named. Its guest vertex
+/// positions are logged the first times it is recorded, and with "hang_skip=1" it is not drawn,
+/// to confirm it is the one that hangs. Diagnostic only.
+struct HangDraw {
+    u64 vertex_shader{};
+    u32 indices{};
+    bool skip{};
+};
+void SetHangDraw(u64 vertex_shader, u32 indices, bool skip);
+/// boot.cfg "copy_split_kib=N": buffer copies larger than N KiB are recorded as N KiB pieces.
+/// "hang_copy_skip=<bytes>": buffer copies of exactly that size are not recorded. Diagnostic.
+void SetUploadCopyProbe(u32 split_kib, u64 skip_bytes);
+u64 CopySplitBytes();
+u64 HangCopySkip();
+const HangDraw& GetHangDraw();
 /// The breadcrumb buffer's address, 0 without breadcrumbs.
 D3D12_GPU_VIRTUAL_ADDRESS GpuBreadcrumbAddress();
 void WriteGpuBreadcrumb(ID3D12GraphicsCommandList* list, D3D12_GPU_VIRTUAL_ADDRESS address,
