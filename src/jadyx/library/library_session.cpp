@@ -5,6 +5,7 @@
 #include <memory>
 
 #include "jadyx/amiibo/amiibo_store.h"
+#include "jadyx/game/screenshot_gallery.h"
 #include "jadyx/network/nextendo/service.h"
 
 namespace Jadyx {
@@ -42,6 +43,20 @@ PortalAmiibo AmiiboForPortal() {
         .remove_key = [store] { return store->RemoveKey(); },
     };
 }
+
+PortalGallery GalleryForPortal() {
+    const auto gallery = std::make_shared<const ScreenshotGallery>(ScreenshotFolder());
+    return {
+        .list = [gallery] {
+            std::vector<PortalCapture> captures;
+            for (const ScreenshotFile& file : gallery->List()) captures.push_back({file.name, file.bytes});
+            return captures;
+        },
+        .thumbnail = [gallery](const std::string& name) { return gallery->Thumbnail(name); },
+        .read = [gallery](const std::string& name) { return gallery->Read(name); },
+        .remove = [gallery](const std::string& name) { return gallery->Remove(name); },
+    };
+}
 } // namespace
 
 LibrarySession::LibrarySession(void* window_abi, unsigned swap_width, unsigned swap_height,
@@ -57,6 +72,7 @@ LibrarySession::LibrarySession(void* window_abi, unsigned swap_width, unsigned s
     network_portal.SetLogDirectory(Common::FS::GetEdenPath(Common::FS::EdenPath::LogDir));
     network_portal.SetLibrary(portal_library.View());
     network_portal.SetAmiibo(AmiiboForPortal());
+    network_portal.SetGallery(GalleryForPortal());
     network_portal.SetNextendo({.sign_in_url = [] { return Network::Nextendo::SignInUrl(); },
                                 .finish = [](const std::string& pasted) {
                                     return Network::Nextendo::CompleteSignIn(pasted);
