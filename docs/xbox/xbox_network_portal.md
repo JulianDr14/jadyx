@@ -532,3 +532,14 @@ mostrar ese registro como trabajo activo al terminar su cola, pero conserva el
 estado del servidor para confirmar el resultado y recuperar subidas parciales.
 La descarga ZIP usa la ruta de exportacion aunque haya una subida ajena activa.
 Si el servidor devuelve un conflicto, la pestaña Partida muestra el error.
+
+## Galería — capturas del menú del juego
+
+La pestaña Galería aparece cuando `status.gallery` es true (PortalGallery configurada).
+Muestra los PNG de `LocalState\jadyx\captures` y permite verlos, descargarlos y eliminarlos.
+- GET /api/v1/gallery: {captures:[{name,bytes}]}, la más reciente primero.
+- GET /api/v1/gallery/thumbnail?name=...: JPEG de hasta 480 px de ancho, creado al pedirlo.
+- GET /api/v1/gallery/file?name=...: el PNG original.
+- DELETE /api/v1/gallery/file?name=...: 204; 400 name, 404 missing, 500 disk.
+Todas exigen la sesión y responden 503 sin galería. Solo se aceptan los nombres que escribe
+el menú del juego (`jadyx_AAAA-MM-DD_HH-MM-SS[_N].png`), así un nombre no sale de la carpeta.

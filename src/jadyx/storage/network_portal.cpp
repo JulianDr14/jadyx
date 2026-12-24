@@ -463,6 +463,7 @@ struct NetworkPortal::Impl {
     std::unique_ptr<SystemUpload> system;
     PortalLibrary library;
     PortalAmiibo amiibo;
+    PortalGallery gallery;
     PortalNextendo nextendo;
     bool storage_failed{};
 
@@ -602,7 +603,7 @@ struct NetworkPortal::Impl {
         server->Get("/api/v1/status", [this](const auto&, auto& response) {
             Reply(response, 200, {{"running", true}, {"page", PortalWeb::PageVersion()}, {"stage", upload ? "nsp" : "connection-test"},
                 {"uploads", bool(upload)}, {"transfer", upload ? UploadJson(upload->Snapshot()) : Json::object()},
-                {"library", bool(library.games)}, {"amiibo", bool(amiibo.list)},
+                {"library", bool(library.games)}, {"amiibo", bool(amiibo.list)}, {"gallery", bool(gallery.list)},
                 {"nextendo", nextendo.sign_in_url ? !nextendo.sign_in_url().empty() : false},
                 {"content", content ? UploadJson(content->Snapshot()) : Json::object()},
                 {"install", InstallJson()},
@@ -666,6 +667,7 @@ struct NetworkPortal::Impl {
         UploadRoutes("/api/v1/content/uploads", content.get(), upload.get());
         LibraryRoutes();
         AmiiboRoutes();
+        GalleryRoutes();
         NextendoRoutes();
         SystemRoutes();
         LogRoutes();
@@ -863,8 +865,8 @@ struct NetworkPortal::Impl {
         });
     }
 
-    /// Answers one amiibo write from the store's error word.
-    static void AmiiboReply(httplib::Response& response, const std::string& error, int done) {
+    /// Answers one write from its store's error word.
+    static void StoreReply(httplib::Response& response, const std::string& error, int done) {
         if (error.empty()) { response.status = done; return; }
         Reply(response, error == "exists" ? 409 : error == "missing" ? 404 : error == "disk" ? 500 : 400, {{"error", error}});
     }
@@ -875,7 +877,7 @@ struct NetworkPortal::Impl {
         if (!amiibo.list) { Reply(response, 503, {{"error", "unavailable"}}); return; }
         std::string error;
         try { error = write(); } catch (...) { error = "disk"; }
-        AmiiboReply(response, error, done);
+        StoreReply(response, error, done);
     }
 
     // Small enough for one request each: they fit the body limit every non-upload route has. The
@@ -902,6 +904,42 @@ struct NetworkPortal::Impl {
         });
         server->Delete("/api/v1/amiibo/key", [this](const auto&, auto& response) {
             AmiiboWrite(response, 204, [&] { return amiibo.remove_key(); });
+        });
+    }
+
+    /// Sends one image of a screenshot, or 404 when there is none by that name.
+    template <typename Load>
+    void GalleryImage(httplib::Response& response, const char* type, Load&& load) {
+        if (!gallery.list) { Reply(response, 503, {{"error", "unavailable"}}); return; }
+        try {
+            std::optional<std::string> bytes = load();
+            if (!bytes || bytes->empty()) { Reply(response, 404, {{"error", "missing"}}); return; }
+            response.set_content(std::move(*bytes), type);
+        } catch (...) { Reply(response, 500, {{"error", "disk"}}); }
+    }
+
+    // Screenshots: listed with their name and size, seen small or whole, and deleted one by one.
+    void GalleryRoutes() {
+        server->Get("/api/v1/gallery", [this](const auto&, auto& response) {
+            if (!gallery.list) { Reply(response, 503, {{"error", "unavailable"}}); return; }
+            try {
+                auto captures = Json::array();
+                for (const auto& capture : gallery.list())
+                    captures.push_back({{"name", capture.name}, {"bytes", capture.bytes}});
+                Reply(response, 200, {{"captures", std::move(captures)}});
+            } catch (...) { Reply(response, 500, {{"error", "disk"}}); }
+        });
+        server->Get("/api/v1/gallery/thumbnail", [this](const auto& request, auto& response) {
+            GalleryImage(response, "image/jpeg", [&] { return gallery.thumbnail(request.get_param_value("name")); });
+        });
+        server->Get("/api/v1/gallery/file", [this](const auto& request, auto& response) {
+            GalleryImage(response, "image/png", [&] { return gallery.read(request.get_param_value("name")); });
+        });
+        server->Delete("/api/v1/gallery/file", [this](const auto& request, auto& response) {
+            if (!gallery.list) { Reply(response, 503, {{"error", "unavailable"}}); return; }
+            std::string error;
+            try { error = gallery.remove(request.get_param_value("name")); } catch (...) { error = "disk"; }
+            StoreReply(response, error, 204);
         });
     }
 
@@ -1270,6 +1308,11 @@ void NetworkPortal::SetAmiibo(PortalAmiibo amiibo) {
     std::lock_guard lock{impl->lifecycle};
     if (impl->server) throw std::logic_error{"SetAmiibo must precede Start"};
     impl->amiibo = std::move(amiibo);
+}
+void NetworkPortal::SetGallery(PortalGallery gallery) {
+    std::lock_guard lock{impl->lifecycle};
+    if (impl->server) throw std::logic_error{"SetGallery must precede Start"};
+    impl->gallery = std::move(gallery);
 }
 void NetworkPortal::SetNextendo(PortalNextendo nextendo) {
     std::lock_guard lock{impl->lifecycle};
