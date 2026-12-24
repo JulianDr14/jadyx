@@ -13,7 +13,6 @@
 #include <utility>
 
 #include <winrt/base.h>
-#include <winrt/Windows.Storage.h>
 
 #include "common/settings.h"
 #include "common/string_util.h"
@@ -40,6 +39,7 @@
 #include "jadyx/amiibo/amiibo_store.h"
 #include "jadyx/cheats/cheats_view.h"
 #include "jadyx/game/game_screenshot.h"
+#include "jadyx/game/screenshot_gallery.h"
 #include "jadyx/game/uwp_software_keyboard.h"
 #include "jadyx/i18n/localization.h"
 #include "jadyx/input/dsu_client.h"
@@ -564,10 +564,7 @@ void SessionMenu::SaveMenuScreenshot() {
         });
     }
     try {
-        const auto folder = std::filesystem::path{std::wstring{
-                                winrt::Windows::Storage::ApplicationData::Current().LocalFolder().Path()}} /
-                            L"jadyx" / L"captures";
-        if (const auto name = SaveScreenshot(game_frame, folder)) {
+        if (const auto name = SaveScreenshot(game_frame, ScreenshotFolder())) {
             menu->SetScreenshotNote(I18n::Format(I18n::Text::MenuScreenshotSaved, {*name}));
             WriteDiag("menu: screenshot saved as " + I18n::ToUtf8(*name));
         } else {

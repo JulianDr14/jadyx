@@ -156,6 +156,8 @@ add_executable(jadyx WIN32
     game/game_menu_surface.h
     game/game_screenshot.cpp
     game/game_screenshot.h
+    game/screenshot_gallery.cpp
+    game/screenshot_gallery.h
     # Per-game options and cheats: local files, the online database, hot changes in game.
     content/content_model.h
     content/content_inspector.cpp
