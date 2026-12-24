@@ -382,6 +382,16 @@ void ParseBootConfigFile(const std::string& install_path, BootConfig& config) {
                 WriteDiag("boot.cfg: " + line + " (depth/color copies left out, hang A/B)");
                 continue;
             }
+            if (line == "placed_rt=0") {
+                config.placed_render_targets = false;
+                WriteDiag("boot.cfg: render targets and depth buffers committed (no shared heaps)");
+                continue;
+            }
+            if (line == "heap_check=1") {
+                config.heap_check = true;
+                WriteDiag("boot.cfg: texture heap ranges checked for overlaps");
+                continue;
+            }
             if (line == "stencil_split=0") {
                 config.stencil_face_splits = false;
                 WriteDiag("boot.cfg: stencil face splits off (front stencil state only)");

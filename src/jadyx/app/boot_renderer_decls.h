@@ -56,6 +56,8 @@ void SetHeapCompaction(u64 bytes_per_frame); // d3d12_texture_cache.h
 void SetArrayOwnMemory(bool enabled); // d3d12_texture_cache.h
 void SetArrayRewrite(bool enabled); // d3d12_texture_cache.h
 void SetSmallTextureAlignment(bool enabled); // d3d12_resource_allocator.h
+void SetPlacedRenderTargets(bool enabled);   // d3d12_resource_allocator.h
+void SetHeapCheck(bool enabled);             // d3d12_resource_allocator.h
 void SetSpareHeaps(bool enabled); // d3d12_resource_allocator.h
 void SetPsoBlobs(bool enabled); // d3d12_pso_blob_cache.h
 void SetCachedStaging(bool enabled); // d3d12_staging_buffer_pool.h

@@ -325,6 +325,8 @@ void ApplyBootConfig(const BootConfig& config, const BootSurface& surface, bool 
         u64{config.texture_cap_line_mib.value_or(config.guest_swap_watch_mib + 256)} << 20);
     D3D12::SetHeapCompaction(u64{config.heap_compaction_mib} << 20);
     D3D12::SetSmallTextureAlignment(config.small_textures);
+    D3D12::SetPlacedRenderTargets(config.placed_render_targets);
+    D3D12::SetHeapCheck(config.heap_check);
     D3D12::SetSpareHeaps(config.spare_heaps);
     D3D12::SetGpuUnswizzle(config.gpu_unswizzle);
     D3D12::MemoryReserve::Configure(u64{config.oom_reserve_mib} << 20);

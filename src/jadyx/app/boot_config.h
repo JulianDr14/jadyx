@@ -448,6 +448,10 @@ struct BootConfig {
     u32 depth_color_copy_mode{};
     /// "stencil_split=0": draw once with the front stencil state (hang A/B).
     bool stencil_face_splits{true};
+    /// "placed_rt=0": see D3D12::SetPlacedRenderTargets.
+    bool placed_render_targets{true};
+    /// "heap_check=1": see D3D12::SetHeapCheck.
+    bool heap_check{};
     /// Played by hand ("play=1"): runs until the app is closed, without frame dumps or draw trace.
     bool play{};
     /// Every minute of play, the process heaps and the memory map ("memory_audit=0" turns it off):

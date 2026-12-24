@@ -18,6 +18,13 @@ class Scheduler;
 /// Applies to textures created from now on.
 void SetSmallTextureAlignment(bool enabled);
 
+/// Hang A/B ("placed_rt=0"): render targets and depth buffers created from now on get committed
+/// resources instead of ranges of the shared texture heaps.
+void SetPlacedRenderTargets(bool enabled);
+/// Diagnostic ("heap_check=1"): checks every texture heap range handed out or freed against the
+/// free list and logs two live textures sharing memory or a double free.
+void SetHeapCheck(bool enabled);
+
 /// A class that grew gets one spare heap made on another thread while memory is plentiful
 /// ("spare_heaps=0" turns it off).
 void SetSpareHeaps(bool enabled);

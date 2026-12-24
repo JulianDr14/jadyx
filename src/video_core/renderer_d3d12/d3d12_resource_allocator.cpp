@@ -32,6 +32,19 @@ using namespace Common::Literals;
 
 namespace {
 std::atomic_bool small_texture_alignment{true};
+// Hang A/B ("placed_rt=0"): render targets and depth buffers get committed resources of their own.
+std::atomic_bool placed_render_targets{true};
+// Diagnostic ("heap_check=1"): every heap range handed out or freed is checked against the free
+// list, so two live textures sharing memory (or a double free) shows in the log.
+std::atomic_bool heap_check{false};
+std::atomic<u64> heap_check_errors{};
+
+void ReportHeapCheck(const std::string& what) {
+    const u64 count = heap_check_errors.fetch_add(1, std::memory_order_relaxed);
+    if (count < 64 || (count & (count - 1)) == 0) {
+        LOG_ERROR(Render, "D3D12: heap_check #{}: {}", count + 1, what);
+    }
+}
 std::atomic_bool spare_heaps{true};
 std::atomic_bool cpu_texture_writes{false};
 std::atomic_bool cpu_texture_refused{false};
@@ -202,8 +215,33 @@ struct TextureResourceAllocator::State {
             return;
         }
         const u64 released_size = size;
-        blocks[block_index].used -= released_size;
         auto& ranges = blocks[block_index].free_ranges;
+        if (heap_check.load(std::memory_order_relaxed)) {
+            const Block& block = blocks[block_index];
+            if (!block.heap || offset + size > block.size || block.used < size) {
+                ReportHeapCheck(fmt::format(
+                    "free of [{:#x}, +{:#x}) in block {} (heap {}, size {:#x}, used {:#x})",
+                    offset, size, block_index, block.heap ? "live" : "gone", block.size,
+                    block.used));
+            }
+            const auto after = ranges.lower_bound(offset);
+            if (after != ranges.end() && after->first < offset + size) {
+                ReportHeapCheck(fmt::format("double free: [{:#x}, +{:#x}) in block {} overlaps "
+                                            "free [{:#x}, +{:#x})",
+                                            offset, size, block_index, after->first,
+                                            after->second));
+            }
+            if (after != ranges.begin()) {
+                const auto before = std::prev(after);
+                if (before->first + before->second > offset) {
+                    ReportHeapCheck(fmt::format("double free: [{:#x}, +{:#x}) in block {} "
+                                                "overlaps free [{:#x}, +{:#x})",
+                                                offset, size, block_index, before->first,
+                                                before->second));
+                }
+            }
+        }
+        blocks[block_index].used -= released_size;
         auto next = ranges.lower_bound(offset);
         if (next != ranges.begin()) {
             auto prev = std::prev(next);
@@ -309,6 +347,17 @@ struct TextureResourceAllocator::Allocation {
     }
 };
 
+void SetPlacedRenderTargets(bool enabled) {
+    placed_render_targets.store(enabled, std::memory_order_relaxed);
+}
+
+void SetHeapCheck(bool enabled) {
+    heap_check.store(enabled, std::memory_order_relaxed);
+    if (enabled) {
+        LOG_INFO(Render, "D3D12: heap_check on: texture heap ranges checked on every allocation");
+    }
+}
+
 void SetSmallTextureAlignment(bool enabled) {
     small_texture_alignment.store(enabled, std::memory_order_relaxed);
 }
@@ -407,6 +456,11 @@ TextureResourceAllocator::Resource TextureResourceAllocator::CreateImpl(
         transient = known != state->census.end() &&
                     HeapGrowth::TransientShape(known->second.created, known->second.live);
     }
+    const bool committed_only =
+        (desc.Flags & RT_DS) != 0 && !placed_render_targets.load(std::memory_order_relaxed);
+    if (committed_only && in_used_heaps) {
+        return {};
+    }
     const bool in_cpu_heap = cpu_writable && cache_coherent_uma && CpuTextureWrites() &&
                              (desc.Flags & RT_DS) == 0;
     const HeapClass heap_class = ClassOf(desc, info.SizeInBytes, transient, in_cpu_heap);
@@ -429,6 +483,15 @@ TextureResourceAllocator::Resource TextureResourceAllocator::CreateImpl(
         auto& ranges = block.free_ranges;
         auto containing = ranges.upper_bound(selected_offset);
         if (containing != ranges.begin()) --containing;
+        if (heap_check.load(std::memory_order_relaxed) &&
+            (containing == ranges.end() || containing->first > selected_offset ||
+             containing->first + containing->second < selected_offset + info.SizeInBytes)) {
+            ReportHeapCheck(fmt::format(
+                "[{:#x}, +{:#x}) handed out in block {} ({}) is not free: two live textures "
+                "share memory",
+                selected_offset, info.SizeInBytes, selected, NameOf(block.heap_class)));
+            if (containing == ranges.end()) return;
+        }
         const u64 range_offset = containing->first;
         const u64 range_size = containing->second;
         ranges.erase(containing);
@@ -486,12 +549,12 @@ TextureResourceAllocator::Resource TextureResourceAllocator::CreateImpl(
         // Reserve while still holding the pool lock so a concurrent trim cannot remove it.
         if (selected != SIZE_MAX) reserve_space();
     };
-    find_space();
+    if (!committed_only) find_space();
     if (in_used_heaps && selected == SIZE_MAX) return {};
 
     bool compact = false;
     u64 wanted{};
-    if (selected == SIZE_MAX) {
+    if (selected == SIZE_MAX && !committed_only) {
         // Collect before growing, outside the pool lock: retirement callbacks acquire it.
         // This also runs during loading screens, without waiting for another present/GC frame.
         const auto before = device.QueryCacheMemoryPressure();
@@ -557,7 +620,7 @@ TextureResourceAllocator::Resource TextureResourceAllocator::CreateImpl(
     {
         std::scoped_lock lock{state->mutex};
 
-        if (selected == SIZE_MAX) {
+        if (selected == SIZE_MAX && !committed_only) {
             if (!wanted) wanted = HeapGrowth::Capacity(info.SizeInBytes, info.Alignment, compact,
                                                          PoolOf(heap_class));
             if (!wanted) return {};
