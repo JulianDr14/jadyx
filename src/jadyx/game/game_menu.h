@@ -168,6 +168,9 @@ struct GameMenuSettings {
     /// last address typed was not one.
     DsuStatus dsu{};
     bool dsu_add_invalid{};
+    /// Opt-in diagnostic package ("debug_layer=gbv_menu"): a row arms GPU-based validation.
+    bool gpu_validation_menu{};
+    bool gpu_validation_armed{};
 };
 
 /// Library: back to home, keeping a Pulse session when they are on. LibraryWithoutSession: the
@@ -192,6 +195,8 @@ enum class GameMenuResult : std::uint8_t {
     GeoOobFixChanged,
     /// Settings().pso_boost changed.
     PsoBoostChanged,
+    /// Settings().gpu_validation_armed changed.
+    GpuValidationChanged,
     /// The room chat's page.
     Chat,
     /// Settings().motion or motion_view changed.
@@ -249,7 +254,7 @@ public:
         RStickInvertX, RStickInvertY, RStickSensitivity, RStickMouse, RStickMouseSensitivity,
         GlitchPage, GlitchCapture, GlitchA2cShader, GlitchPreciseWrites, GlitchArrayOwnMemory,
         GlitchArrayRewrite,
-        GeoMark, GeoOobFix, PsoBoost, Chat, GfxFixedCoreMap, Motion, MotionView,
+        GeoMark, GeoOobFix, PsoBoost, GpuValidation, Chat, GfxFixedCoreMap, Motion, MotionView,
         GyroSource, GyroShake, Rumble, RumbleStrength, GfxAstcArrayCap,
         /// The controller page's entries into its own pages, and the Mouse page's first row.
         RightStickPage, MousePage, RumblePage, GyroPage, MouseUseRow,
@@ -281,6 +286,7 @@ public:
         if (settings.glitch_hunt) quick.push_back(GlitchPage);
         if (settings.geo_hunt) quick.insert(quick.end(), {GeoMark, GeoOobFix});
         if (settings.pso_menu) quick.push_back(PsoBoost);
+        if (settings.gpu_validation_menu) quick.push_back(GpuValidation);
         quick.push_back(Library);
         glitch = {GlitchCapture, GlitchA2cShader, GlitchPreciseWrites, GlitchArrayOwnMemory,
                   GlitchArrayRewrite};
@@ -670,6 +676,10 @@ private:
                        : settings.pso_boost == 2 ? Text::MenuPsoBoostAbove
                                                  : Text::MenuPsoBoostHighest),
                     Choice, Tr(Text::MenuPsoBoostDetail), UiIcon::Settings};
+        case GpuValidation:
+            return {Tr(Text::MenuGpuValidation),
+                    Tr(settings.gpu_validation_armed ? Text::Yes : Text::No), Choice,
+                    Tr(Text::MenuGpuValidationDetail), UiIcon::Settings};
         case GlitchCapture:
             return {Tr(Text::MenuCaptureGlitches), {}, Action, Tr(Text::MenuCaptureGlitchesDetail)};
         case GlitchA2cShader:
@@ -1110,6 +1120,9 @@ private:
             // Steps through off, above normal, highest.
             settings.pso_boost = settings.pso_boost == 0 ? 2 : settings.pso_boost == 2 ? 3 : 0;
             return GameMenuResult::PsoBoostChanged;
+        case GpuValidation:
+            settings.gpu_validation_armed = !settings.gpu_validation_armed;
+            return GameMenuResult::GpuValidationChanged;
         case OfflineMode: {
             // Steps through: as in Settings > System, on, off.
             auto& offline = settings.offline_mode;

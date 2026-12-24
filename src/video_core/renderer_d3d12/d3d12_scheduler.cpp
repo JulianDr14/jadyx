@@ -81,6 +81,7 @@ Scheduler::Scheduler(Device& device_) : device{device_} {
                                          current_allocator.Get(), nullptr,
                                          IID_PPV_ARGS(&command_list)),
                   "CreateCommandList");
+    ApplyGpuBasedValidation(command_list.Get());
     // Below the GPU thread's priority: it only has to keep up with what the GPU thread records.
     const ListRecorder::Options options{.threaded = async_recording.load(std::memory_order_relaxed),
                                         .profile = VideoCore::Perf::DetailedGpuProfileEnabled(),
@@ -323,6 +324,7 @@ void Scheduler::SubmitRecorded(ID3D12GraphicsCommandList* list, u64 tick) {
     current_allocator = AcquireAllocator();
     ThrowIfFailed(list->Reset(current_allocator.Get(), nullptr),
                   "ID3D12GraphicsCommandList::Reset");
+    ApplyGpuBasedValidation(list);
     if (CloseProbeEnabled()) {
         ProbeResetState();
     }

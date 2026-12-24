@@ -66,8 +66,16 @@ void CheckRemovedAfterDescriptor(ID3D12Device* device, Describe&& describe) {
 /// and no public document lists the rest of its caps, so the constructor logs everything the
 /// renderer will later depend on (LogCapabilities). That report is the ground truth for the backend.
 /// Enables GPU-based validation along with the debug layer (renderer_debug) for devices created
-/// from now on. PC only.
-void SetGpuBasedValidation(bool enabled);
+/// from now on. PC only. `deferred` ("debug_layer=gbv_menu"): shaders stay unpatched, so the game
+/// runs near debug-layer speed, until ArmGpuBasedValidation(true).
+void SetGpuBasedValidation(bool enabled, bool deferred = false);
+/// Deferred GPU-based validation only: every command list recorded from the next one on is
+/// validated in full (true) or unpatched again (false). Does nothing without it.
+void ArmGpuBasedValidation(bool armed);
+[[nodiscard]] bool GpuBasedValidationDeferred();
+[[nodiscard]] bool GpuBasedValidationArmed();
+/// Applies the armed mode of deferred GPU-based validation to list; call after each Reset.
+void ApplyGpuBasedValidation(ID3D12GraphicsCommandList* list);
 
 /// Enables DRED auto-breadcrumbs and page-fault tracking for subsequently created devices.
 /// Disabled by default because both facilities add measurable runtime overhead; use boot.cfg

@@ -3,6 +3,7 @@
 
 #include <algorithm>
 #include <array>
+#include <atomic>
 #include <chrono>
 #include <cstdlib>
 #include <cstring>
@@ -97,6 +98,8 @@ void SetDescriptorRemovalChecks(bool enabled) {
 
 namespace {
 bool gpu_based_validation = false;
+std::atomic<bool> gpu_validation_deferred{false};
+std::atomic<bool> gpu_validation_armed{false};
 bool dred_enabled = false;
 std::mutex diagnostic_mutex;
 std::array<std::string, 128> diagnostic_history;
@@ -119,8 +122,43 @@ const volatile u32* breadcrumb_values{};
 std::atomic<D3D12_GPU_VIRTUAL_ADDRESS> breadcrumb_address{};
 } // Anonymous namespace
 
-void SetGpuBasedValidation(bool enabled) {
+void SetGpuBasedValidation(bool enabled, bool deferred) {
     gpu_based_validation = enabled;
+    gpu_validation_deferred.store(enabled && deferred, std::memory_order_relaxed);
+}
+
+bool GpuBasedValidationDeferred() {
+    return gpu_validation_deferred.load(std::memory_order_relaxed);
+}
+
+bool GpuBasedValidationArmed() {
+    return gpu_validation_armed.load(std::memory_order_relaxed);
+}
+
+void ArmGpuBasedValidation(bool armed) {
+    if (!GpuBasedValidationDeferred()) {
+        return;
+    }
+    gpu_validation_armed.store(armed, std::memory_order_relaxed);
+    LOG_WARNING(Render, "D3D12: GPU-based validation {} from the next command list",
+                armed ? "ARMED (full shader validation)" : "asleep again");
+}
+
+void ApplyGpuBasedValidation(ID3D12GraphicsCommandList* list) {
+    if (!GpuBasedValidationDeferred() || !list) {
+        return;
+    }
+    ComPtr<ID3D12DebugCommandList1> debug;
+    if (FAILED(list->QueryInterface(IID_PPV_ARGS(&debug)))) {
+        return;
+    }
+    const D3D12_DEBUG_COMMAND_LIST_GPU_BASED_VALIDATION_SETTINGS settings{
+        .ShaderPatchMode = gpu_validation_armed.load(std::memory_order_relaxed)
+                               ? D3D12_GPU_BASED_VALIDATION_SHADER_PATCH_MODE_GUARDED_VALIDATION
+                               : D3D12_GPU_BASED_VALIDATION_SHADER_PATCH_MODE_NONE,
+    };
+    debug->SetDebugParameter(D3D12_DEBUG_COMMAND_LIST_PARAMETER_GPU_BASED_VALIDATION_SETTINGS,
+                             &settings, sizeof(settings));
 }
 
 void SetDredEnabled(bool enabled) {
@@ -356,6 +394,24 @@ Device::Device() {
         filter.DenyList.pIDList = hidden.data();
         info_queue->PushStorageFilter(&filter);
         LOG_INFO(Render, "D3D12: debug layer active; its messages go to this log");
+    }
+    if (debug_layer && GpuBasedValidationDeferred()) {
+        // Asleep until the in-game menu arms it: command lists start unpatched.
+        ComPtr<ID3D12DebugDevice1> debug_device;
+        const D3D12_DEBUG_DEVICE_GPU_BASED_VALIDATION_SETTINGS settings{
+            .MaxMessagesPerCommandList = 256,
+            .DefaultShaderPatchMode = D3D12_GPU_BASED_VALIDATION_SHADER_PATCH_MODE_NONE,
+            .PipelineStateCreateFlags = D3D12_GPU_BASED_VALIDATION_PIPELINE_STATE_CREATE_FLAG_NONE,
+        };
+        if (SUCCEEDED(device.As(&debug_device)) &&
+            SUCCEEDED(debug_device->SetDebugParameter(
+                D3D12_DEBUG_DEVICE_PARAMETER_GPU_BASED_VALIDATION_SETTINGS, &settings,
+                sizeof(settings)))) {
+            LOG_INFO(Render, "D3D12: GPU-based validation asleep until armed from the menu");
+        } else {
+            LOG_WARNING(Render, "D3D12: deferred GPU-based validation unavailable; it runs in full");
+            gpu_validation_deferred.store(false, std::memory_order_relaxed);
+        }
     }
 
     ComPtr<IDXGIAdapter1> found;

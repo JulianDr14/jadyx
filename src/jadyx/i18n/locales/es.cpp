@@ -248,6 +248,8 @@ const Catalog SpanishCatalog = MakeCatalog({
     {Text::MenuPsoBoostDetail, L"Sube la prioridad de un shader mientras el juego lo espera: compara los tirones con y sin ella"},
     {Text::MenuPsoBoostAbove, L"Alta"},
     {Text::MenuPsoBoostHighest, L"Máxima"},
+    {Text::MenuGpuValidation, L"Validación GPU"},
+    {Text::MenuGpuValidationDetail, L"Valida cada comando de la GPU desde ahora (muy lento): actívala justo antes de la escena a revisar"},
     {Text::MenuFullScreen, L"Pantalla completa"},
     {Text::MenuBackToHome, L"Volver al inicio"},
     {Text::Options, L"Opciones"},

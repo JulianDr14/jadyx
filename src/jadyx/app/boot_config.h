@@ -132,6 +132,9 @@ struct BootConfig {
     bool debug_layer{};
     /// With the debug layer, GPU-based validation too ("debug_layer=gbv").
     bool gpu_validation{};
+    /// GPU-based validation asleep until a row of the in-game menu arms it
+    /// ("debug_layer=gbv_menu"): reach a scene at debug-layer speed, then validate it in full.
+    bool gpu_validation_menu{};
     /// DRED breadcrumbs and page-fault tracking ("dred=1"); diagnostic and deliberately opt-in.
     bool dred{};
     /// GPU-written breadcrumbs around every command ("gpu_breadcrumbs=1", turns dred on): a hang

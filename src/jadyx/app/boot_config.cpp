@@ -981,10 +981,14 @@ void ParseBootConfigFile(const std::string& install_path, BootConfig& config) {
             } else if (line == "force_swap_interval=1") {
                 config.force_swap_interval_one = true;
                 WriteDiag("boot.cfg: forcing guest swap intervals above one to one");
-            } else if (line == "debug_layer=1" || line == "debug_layer=gbv") {
+            } else if (line == "debug_layer=1" || line == "debug_layer=gbv" ||
+                       line == "debug_layer=gbv_menu") {
                 config.debug_layer = true;
-                config.gpu_validation = line == "debug_layer=gbv";
-                WriteDiag(config.gpu_validation
+                config.gpu_validation_menu = line == "debug_layer=gbv_menu";
+                config.gpu_validation = line == "debug_layer=gbv" || config.gpu_validation_menu;
+                WriteDiag(config.gpu_validation_menu
+                              ? "boot.cfg: D3D12 debug layer, GPU-based validation armed from the menu"
+                          : config.gpu_validation
                               ? "boot.cfg: D3D12 debug layer with GPU-based validation"
                               : "boot.cfg: D3D12 debug layer");
             } else if (line == "material_gpu_probe=1") {

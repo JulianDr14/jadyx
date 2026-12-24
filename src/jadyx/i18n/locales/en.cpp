@@ -248,6 +248,8 @@ const Catalog EnglishCatalog = MakeCatalog({
     {Text::MenuPsoBoostDetail, L"Raises a shader build while the game waits for it: compare stutters with it on and off"},
     {Text::MenuPsoBoostAbove, L"High"},
     {Text::MenuPsoBoostHighest, L"Highest"},
+    {Text::MenuGpuValidation, L"GPU validation"},
+    {Text::MenuGpuValidationDetail, L"Validates every GPU command from now on (very slow): turn it on just before the scene to check"},
     {Text::MenuFullScreen, L"Full screen"},
     {Text::MenuBackToHome, L"Back to home"},
     {Text::Options, L"Options"},

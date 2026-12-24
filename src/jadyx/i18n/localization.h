@@ -192,6 +192,8 @@ enum class Text : std::uint16_t {
     MenuPsoBoostDetail,
     MenuPsoBoostAbove,
     MenuPsoBoostHighest,
+    MenuGpuValidation,
+    MenuGpuValidationDetail,
     MenuFullScreen,
     MenuBackToHome,
 

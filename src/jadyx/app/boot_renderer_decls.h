@@ -71,7 +71,10 @@ void SetSkipMinMaxFilter(bool enabled); // d3d12_texture_cache.h
 void SetEmulateMinMaxFilter(bool enabled); // d3d12_texture_cache.h
 void SetAstcGpuFresh(bool enabled); // d3d12_texture_cache.h
 void SetDepthColorCopyMode(u32 mode);       // d3d12_texture_cache.h
-void SetGpuBasedValidation(bool enabled); // d3d12_device.h
+void SetGpuBasedValidation(bool enabled, bool deferred);         // d3d12_device.h
+void ArmGpuBasedValidation(bool armed);                         // d3d12_device.h
+bool GpuBasedValidationDeferred();                              // d3d12_device.h
+bool GpuBasedValidationArmed();                                 // d3d12_device.h
 void SetDredEnabled(bool enabled);         // d3d12_device.h
 void SetGpuBreadcrumbsEnabled(bool enabled); // d3d12_device.h
 void SetHangDraw(u64 vertex_shader, u32 indices, bool skip); // d3d12_device.h

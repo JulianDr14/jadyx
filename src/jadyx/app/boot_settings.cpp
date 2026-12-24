@@ -465,7 +465,7 @@ void ApplyBootConfig(const BootConfig& config, const BootSurface& surface, bool 
     D3D12::SetLocalMemoryPrivateWords(config.scratch_private);
     if (config.debug_layer) {
         Settings::values.renderer_debug = true;
-        D3D12::SetGpuBasedValidation(config.gpu_validation);
+        D3D12::SetGpuBasedValidation(config.gpu_validation, config.gpu_validation_menu);
         WriteDiag("step: D3D12 debug layer requested");
     }
     WriteDiag(std::string("step: audio ") + (config.null_audio ? "timed Null" : "XAudio2"));

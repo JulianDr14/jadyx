@@ -207,7 +207,7 @@ void SessionMenu::Open() {
     // Nextendo is the chosen network (frozen while the game runs): no cheats, no Memory Edit.
     const bool fair_play = Network::Nextendo::ServicePreferences().use_nextendo;
     const bool tools = program_id != 0 && !mii_editor && !fair_play;
-    menu.emplace(GameMenuSettings{basics.style, basics.swap_face_buttons,
+    GameMenuSettings menu_settings{basics.style, basics.swap_face_buttons,
                                   basics.deadzone, g_can_fullscreen.load(),
                                   g_fullscreen.load(), system_settings.show_performance_stats,
                                   pulse_identity.has_value(),
@@ -223,8 +223,10 @@ void SessionMenu::Open() {
                                   config.pso_menu,
                                   D3D12::GetPipelineBuildBoost(), options.motion_source, options.motion_shake,
                                   options.rumble, input.GameRumbleSettings(),
-                                  VideoCommon::GeoHunt::OobFix(), basics_global, basics_game, MousePresent()},
-                 tools);
+                                  VideoCommon::GeoHunt::OobFix(), basics_global, basics_game, MousePresent()};
+    menu_settings.gpu_validation_menu = config.gpu_validation_menu && D3D12::GpuBasedValidationDeferred();
+    menu_settings.gpu_validation_armed = D3D12::GpuBasedValidationArmed();
+    menu.emplace(menu_settings, tools);
     if (memory_edit) menu->SetMemoryEditHits(memory_edit->Hits());
     // The DSU page lists the servers live while the menu is open, even with none added yet.
     DsuClient::SetWanted(DsuClient::Wanter::Menu, true);
@@ -761,6 +763,11 @@ void SessionMenu::ApplyChoice(GameMenuResult result) {
         D3D12::SetPipelineBuildPriority(D3D12::GetPipelineBuildBase(), menu->Settings().pso_boost);
         WriteDiag("menu: waited pipeline build priority " +
                   std::to_string(menu->Settings().pso_boost));
+    }
+    if (result == GameMenuResult::GpuValidationChanged) {
+        D3D12::ArmGpuBasedValidation(menu->Settings().gpu_validation_armed);
+        WriteDiag(std::string{"menu: GPU-based validation "} +
+                  (menu->Settings().gpu_validation_armed ? "armed" : "asleep"));
     }
     if (result == GameMenuResult::GraphicsChanged) {
         const GameGraphics& game = menu->Settings().graphics;
