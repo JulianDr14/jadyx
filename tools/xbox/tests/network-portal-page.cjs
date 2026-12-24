@@ -42,6 +42,8 @@ for(const size of [0,3,55,56,63,64,65,128,131072]){
  console.log('PASS: browser save tab: structure guide, file checks before upload, console refusals shown with their detail and discarded, save metadata, zip download (mock HTTP)');
  for(const language of ['es','en','pt-BR']){await amiiboScenario(language);await amiiboScenario(language,true);}
  console.log('PASS: browser amiibo: separate list, add and key panes, search and sort, per-file results, explicit replace, two-press deletion, key upload and removal (mock HTTP)');
+ for(const language of ['es','en','pt-BR'])for(const lazy of [false,true])await galleryScenario(language,lazy);
+ console.log('PASS: browser gallery: thumbnails two at a time or as they come into view, viewer, PNG download, two-press deletion, failures (mock HTTP)');
  for(const language of ['es','en','pt-BR'])await navigationScenario(language);
  console.log('PASS: browser navigation: library first, import from it, upload controls only with an upload, unfinished upload reopened, system panes, logs without system imports (mock HTTP)');
 })().catch(error=>{console.error(error);process.exitCode=1;});
@@ -420,6 +422,85 @@ async function amiiboScenario(language,empty=false){
  // Back to another tab: the section hides.
  click(element('tab-games'));assert.equal(element('view-amiibo').hidden,true);assert.equal(element('upload').hidden,false);
 }
+async function galleryScenario(language,lazy){
+ const elements=new Map(),requests=[],links=[],live=new Set(),watched=new Set();let urls=0,seen,poll,loading=0,most=0,fail='';
+ const make=tag=>{const n={...dom(),tag,value:'',textContent:'',files:[],hidden:false,disabled:false,style:{},dataset:{},children:[],listeners:{},
+  addEventListener:(event,callback)=>{n.listeners[event]=callback;},click:()=>{if(tag==='a')links.push({href:n.href,download:n.download});},
+  append:(...c)=>n.children.push(...c),replaceChildren:(...c)=>{n.children=c;}};return n;};
+ const element=id=>{if(!elements.has(id))elements.set(id,make('#'+id));return elements.get(id);};
+ const click=n=>n.listeners.click(),newest='jadyx_2026-03-04_21-30-05_2.png',middle='jadyx_2026-03-04_21-30-05.png',oldest='jadyx_2025-12-31_08-00-00.png';
+ let stored=[newest,middle,oldest];
+ const response=(status,data={})=>({status,ok:status>=200&&status<300,json:async()=>JSON.parse(JSON.stringify(data)),blob:async()=>data,headers:{get:()=>null}});
+ const fetch=async(url,request={})=>{
+  if(url==='/api/v1/pair')return response(200,{session:'test-session'});
+  assert.equal(request.headers.Authorization,'Bearer test-session');
+  if(url==='/api/v1/status')return response(200,{uploads:true,transfer:{},gallery:true});
+  requests.push((request.method||'GET')+' '+url);
+  if(url==='/api/v1/gallery')return fail==='list'?response(500,{error:'disk'}):response(200,{captures:stored.map(name=>({name,bytes:2097152}))});
+  const [path,query]=url.split('?'),name=new URLSearchParams(query).get('name');
+  if(path==='/api/v1/gallery/thumbnail'){most=Math.max(most,++loading);await delay();loading--;return fail==='thumbnail'?response(404,{error:'missing'}):response(200,{small:name});}
+  assert.equal(path,'/api/v1/gallery/file');
+  if(fail==='file')return response(500,{error:'disk'});
+  if(!stored.includes(name))return response(404,{error:'missing'});
+  if(request.method==='DELETE'){stored=stored.filter(n=>n!==name);return response(204);}
+  return response(200,{whole:name});
+ };
+ const context=vm.createContext({document:{getElementById:element,createElement:make,documentElement:{},body:{classList:{toggle(){},add(){},remove(){}},append(){}}},navigator:{language},location:{search:'',hash:''},URLSearchParams,TextEncoder,Uint8Array,Uint32Array,DataView,
+  performance,fetch,URL:{createObjectURL:()=>{const url='blob:'+ ++urls;live.add(url);return url;},revokeObjectURL:url=>live.delete(url)},btoa:v=>Buffer.from(v,'binary').toString('base64'),
+  setTimeout:(cb,ms)=>{if(!(ms>=6000))queueMicrotask(cb);return 1;},clearTimeout:()=>{},setInterval:cb=>{poll=cb;return 1;},clearInterval:()=>{},
+  ...(lazy?{IntersectionObserver:class{constructor(cb){seen=cb;}observe(n){watched.add(n);}unobserve(n){watched.delete(n);}}}:{})});
+ vm.runInContext(script,context);
+ const settle=async()=>{for(let i=0;i<12;i++)await delay();};
+ assert.ok(/id="tab-gallery"[^>]* hidden/.test(header)&&/id="view-gallery"[^>]* hidden/.test(header)&&/id="shot-viewer"[^>]* hidden/.test(header),'not offered before pairing');
+ element('shot-viewer').hidden=true;element('code').value='1234';await element('pair').listeners.submit({preventDefault(){}});
+ assert.equal(element('tab-gallery').hidden,false);assert.equal(element('view-gallery').hidden,true);assert.equal(requests.length,0,'nothing fetched before opening it');
+ click(element('tab-gallery'));await settle();
+ assert.equal(element('view-gallery').hidden,false);assert.equal(element('gallery-empty').hidden,true);assert.ok(element('gallery-count').textContent.startsWith('3 '));
+ const tiles=()=>element('gallery-items').children,image=i=>tiles()[i].children[0],date=i=>tiles()[i].children[1].children[0].textContent;
+ const download=i=>tiles()[i].children[2].children[0],remove=i=>tiles()[i].children[2].children[1];
+ const thumbnails=()=>requests.filter(r=>r.includes('/thumbnail')).length;
+ assert.equal(tiles().length,3);assert.match(date(0),/2026/);assert.match(date(2),/2025/);
+ if(lazy){
+  assert.equal(thumbnails(),0,'off screen: not fetched');assert.equal(watched.size,3);
+  seen([{isIntersecting:true,target:image(0)},{isIntersecting:false,target:image(1)}]);await settle();
+  assert.equal(thumbnails(),1);assert.equal(watched.size,2);assert.match(image(0).style.backgroundImage,/blob:/);
+  seen([...watched].map(target=>({isIntersecting:true,target})));await settle();
+ }
+ assert.equal(thumbnails(),3);assert.ok(most<=2,'two thumbnails at a time');
+ for(const i of [0,1,2])assert.match(image(i).style.backgroundImage,/blob:/);
+ // Opening the tab again and the status poll keep the tiles and their pictures.
+ const kept=tiles()[1];click(element('tab-gallery'));await settle();await poll();assert.equal(tiles()[1],kept);assert.equal(thumbnails(),3);
+ // Download: the PNG, under its own name.
+ await click(download(2));assert.equal(links.length,1);assert.equal(links[0].download,oldest);assert.ok(requests.includes('GET /api/v1/gallery/file?name='+oldest));assert.equal(download(2).disabled,false);
+ // The viewer: whole picture, its neighbours, and a download that does not fetch it twice.
+ await click(image(0));assert.equal(element('shot-viewer').hidden,false);assert.match(element('shot-full').style.backgroundImage,/blob:/);
+ assert.equal(element('shot-previous').disabled,true);assert.equal(element('shot-next').disabled,false);
+ let before=requests.length;await click(element('shot-download'));assert.equal(links[1].download,newest);assert.equal(requests.length,before);
+ click(element('shot-next'));await settle();assert.equal(element('shot-title').textContent,date(1));
+ element('shot-viewer').listeners.keydown({key:'ArrowRight'});await settle();assert.equal(element('shot-title').textContent,date(2));assert.equal(element('shot-next').disabled,true);
+ // Deleting takes two presses, and the viewer goes on with the closest one left.
+ const label=element('shot-remove').textContent;
+ await click(element('shot-remove'));assert.equal(stored.length,3,'first press never deletes');assert.notEqual(element('shot-remove').textContent,label);
+ await click(element('shot-remove'));await settle();
+ assert.deepEqual(stored,[newest,middle]);assert.equal(tiles().length,2);assert.equal(element('shot-title').textContent,date(1));assert.equal(element('shot-remove').textContent,label);
+ element('shot-viewer').listeners.keydown({key:'Escape'});assert.equal(element('shot-viewer').hidden,true);
+ assert.equal(live.size,2+links.length,'only the pictures in use and the two downloads stay in memory');
+ // From the list; a press on one never arms another.
+ await click(remove(0));await click(remove(1));assert.equal(stored.length,2);
+ fail='file';await click(remove(1));assert.equal(stored.length,2);assert.equal(tiles().length,2,'refused: it stays');assert.notEqual(element('gallery-note').textContent,'');
+ await click(download(0));assert.equal(links.length,2);assert.notEqual(element('gallery-note').textContent,'');assert.equal(download(0).disabled,false);
+ fail='';await click(remove(1));await click(remove(1));await settle();assert.deepEqual(stored,[newest]);assert.equal(tiles().length,1);
+ // Already gone on the console: it leaves the list too.
+ stored=[];await click(remove(0));await click(remove(0));await settle();
+ assert.equal(tiles().length,0);assert.equal(element('gallery-empty').hidden,false);assert.equal(element('gallery-count').textContent,'');
+ // A picture that fails says so and is asked for again the next time.
+ stored=[middle];fail='thumbnail';before=thumbnails();click(element('tab-gallery'));await settle();if(lazy){seen([{isIntersecting:true,target:image(0)}]);await settle();}
+ assert.equal(thumbnails(),before+1);assert.notEqual(image(0).textContent,'');
+ fail='';click(element('tab-gallery'));await settle();if(lazy){seen([{isIntersecting:true,target:image(0)}]);await settle();}
+ assert.match(image(0).style.backgroundImage,/blob:/);assert.equal(image(0).textContent,'');
+ fail='list';click(element('tab-gallery'));await settle();assert.notEqual(element('gallery-note').textContent,'');assert.equal(tiles().length,1);
+ click(element('tab-games'));assert.equal(element('view-gallery').hidden,true);
+}
 async function navigationScenario(language){
  const open=async status=>{
   const elements=new Map();
@@ -465,7 +546,7 @@ async function navigationScenario(language){
  page=await open({uploads:true,transfer:{},logs:{supported:true}});
  assert.equal(page('tab-system').hidden,false);assert.equal(page('cat-keys').hidden,true);assert.equal(page('cat-logs').hidden,false);assert.equal(page('upload').hidden,false);
  click(page('tab-system'));assert.equal(page('log-export').hidden,false);assert.equal(page('upload-back').hidden,true);
- page=await open({uploads:true,transfer:{}});assert.equal(page('tab-system').hidden,true);assert.equal(page('tab-amiibo').hidden,true);
+ page=await open({uploads:true,transfer:{}});assert.equal(page('tab-system').hidden,true);assert.equal(page('tab-amiibo').hidden,true);assert.equal(page('tab-gallery').hidden,true);
 }
 function delay(){return new Promise(resolve=>setImmediate(resolve));}
 // What the page touches on any element beyond its own fields.

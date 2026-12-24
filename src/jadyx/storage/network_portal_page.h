@@ -59,7 +59,17 @@ body:has(#pair[hidden]) .status-off{display:none}body:has(#pair[hidden]) .status
 #amiibo-search{flex:1;min-width:0;height:48px;padding:0 16px;font:inherit;background:var(--canvas);color:var(--text);border:1px solid var(--field);border-radius:12px}#amiibo-search:focus{outline:none;border-color:var(--text)}
 #amiibo-count{font-size:13px;margin:0 0 12px;font-variant-numeric:tabular-nums}#amiibo-count:empty{display:none}#amiibo-key-status{margin-bottom:20px;color:var(--text)}
 .actions:not(:has(>:not([hidden]))){display:none}
-#amiibo-note{position:sticky;top:92px;z-index:5;margin-bottom:16px;padding:12px 14px;border-radius:12px;color:var(--cyan);background:var(--row);border:1px solid var(--line)}#amiibo-note:empty{display:none}
+#amiibo-note,#gallery-note{position:sticky;top:92px;z-index:5;margin-bottom:16px;padding:12px 14px;border-radius:12px;color:var(--cyan);background:var(--row);border:1px solid var(--line)}#amiibo-note:empty,#gallery-note:empty{display:none}
+#gallery-count{font-size:13px;margin:0 0 12px;font-variant-numeric:tabular-nums}#gallery-count:empty{display:none}#gallery-empty{padding:40px 0;text-align:center}
+.shots{display:grid;grid-template-columns:repeat(auto-fill,minmax(250px,1fr));gap:18px}
+.shot{display:flex;flex-direction:column;gap:12px;padding:10px 10px 12px;border-radius:16px;background:var(--row);border:1px solid var(--line)}
+button.shot-image{display:grid;place-items:center;width:100%;height:auto;aspect-ratio:16/9;padding:0;border-radius:10px;color:var(--muted);background:var(--canvas) center/contain no-repeat}
+button.shot-image:hover:not(:disabled){background-color:var(--canvas);border-color:rgba(255,255,255,.4)}
+.shot b,.shot small{display:block;padding:0 4px}.shot b{font-size:14px;line-height:19px;font-weight:600}.shot small{font-size:12px;line-height:16px;margin-top:2px}
+.shot .actions{margin:0;gap:8px}.shot .actions button{flex:1 1 0;height:auto;min-height:38px;padding:8px 10px;font-size:13px;line-height:1.25}
+#shot-viewer{position:fixed;inset:0;z-index:20;display:flex;flex-direction:column;gap:12px;padding:16px;background:var(--canvas);outline:none}
+.viewer-top,.viewer-foot{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}.viewer-top p{color:var(--text);font-weight:600}.viewer-foot .actions{margin:0}
+#shot-full{flex:1;min-height:0;display:grid;place-items:center;color:var(--muted);background:center/contain no-repeat}
 .tag{font-size:10px;line-height:20px;font-style:normal;font-weight:600;letter-spacing:.08em;text-transform:uppercase;padding:0 8px;border-radius:999px;border:1px solid var(--line);color:var(--muted);white-space:nowrap}
 .store{display:flex;align-items:center;gap:14px;margin-top:16px;padding:14px 16px;border-radius:16px;background:var(--surface);border:1px solid var(--line);color:var(--hint)}
 #space{font-size:14px;font-weight:600;color:var(--text);font-variant-numeric:tabular-nums;white-space:pre-line}#space:empty::before{content:"—"}
@@ -139,7 +149,7 @@ button.link{height:auto;padding:0;border:0;background:none;color:var(--cyan);tex
 #save-help{margin:0 0 20px;padding:14px 16px;border-radius:12px;background:var(--row);border:1px solid var(--line)}#save-help.flash{border-color:var(--cyan)}
 #save-help pre{margin:0 0 10px;font:13px/1.5 ui-monospace,Consolas,monospace;overflow-x:auto;color:var(--text)}#save-help p{font-size:13px;margin-top:6px}
 footer{display:flex;align-items:center;justify-content:center;gap:8px;padding:24px 16px 32px;font-size:13px;color:var(--muted)}footer .ico{width:16px;height:16px}
-body.updating .tabs{visibility:hidden}body.updating #view-content,body.updating #view-amiibo,body.updating #view-system{display:none!important}
+body.updating .tabs{visibility:hidden}body.updating #view-content,body.updating #view-amiibo,body.updating #view-gallery,body.updating #view-system{display:none!important}
 #view-update{display:none;max-width:760px;margin:0 auto}body.updating #view-update{display:block}
 .update-top{display:flex;align-items:flex-start;justify-content:space-between;gap:16px;margin-bottom:32px}.update-top h1{margin-top:8px}.update-top p{margin-top:6px}
 .badge{display:inline-flex;align-items:center;gap:6px;height:30px;padding:0 12px;border-radius:999px;font-size:12px;font-weight:600;white-space:nowrap;
@@ -161,18 +171,20 @@ a.pill#nx-open{color:var(--canvas);background:var(--text);border-color:transpare
 .spin{width:48px;height:48px;margin:0 auto 22px;border-radius:50%;border:3px solid var(--graphite);border-top-color:var(--cyan);animation:spin 1s linear infinite}
 @keyframes spin{to{transform:rotate(360deg)}}
 #update-banner{max-width:960px;margin:0 auto 24px}#update-banner .panel-top{align-items:center;margin:0}#update-banner p{margin-top:4px}
+@media(max-width:1100px){.tabs button{padding:0 14px}}
 @media(max-width:860px){.bar{grid-template-columns:minmax(0,1fr) auto;padding:12px 16px;row-gap:12px}.tabs{grid-column:1/-1}.tabs button{flex:1}
  .shell{padding:20px 16px 32px}
- #message,#amiibo-note{top:132px}.head-row{flex-direction:column}
+ #message,#amiibo-note,#gallery-note{top:132px}.head-row{flex-direction:column}
  .items li:has(.row-actions),.items li:has(.moving){flex-wrap:wrap}.row-actions{width:100%}.row-actions button{flex:1}.moving{width:100%;align-items:stretch}
  .grid{grid-template-columns:repeat(auto-fill,minmax(120px,1fr))}.hero{grid-template-columns:72px minmax(0,1fr)}.hero .art{width:72px}.hero .danger{grid-column:1/-1}
  .card{padding:22px}h1{font-size:28px;line-height:34px}.actions button{flex:1 1 calc(50% - 10px);height:auto;min-height:44px;padding:10px 16px;line-height:1.25}#code{font-size:28px;letter-spacing:.28em;text-indent:.28em}}
-@media(max-width:600px){.update-top{flex-direction:column}.steps li{gap:14px}.steps .actions>*{flex:1 1 100%;justify-content:center}}
+@media(max-width:600px){.tabs button{flex:1 1 auto;padding:0 4px;font-size:13px}.shots{grid-template-columns:1fr}.viewer-foot,.viewer-foot .actions{width:100%}
+ .update-top{flex-direction:column}.steps li{gap:14px}.steps .actions>*{flex:1 1 100%;justify-content:center}}
 @media(max-width:420px){.brand img{width:36px;height:36px}.word{font-size:16px;letter-spacing:.3em}.caps,.link span{display:none}.link{padding:0 11px}}
 @media(prefers-reduced-motion:reduce){*{transition:none!important}}
 </style>
 <body><header class="bar"><div class="brand"><img src="/logo.png" alt="Jadyx" width="44" height="44"><span class="word">JADYX</span><span class="caps">Portal</span></div>
-<nav class="tabs" role="tablist"><button id="tab-games" role="tab" aria-selected="true">Games</button><button id="tab-amiibo" role="tab" aria-selected="false" hidden>Amiibo</button><button id="tab-nextendo" role="tab" aria-selected="false" hidden>Nextendo</button><button id="tab-system" role="tab" aria-selected="false">System</button></nav>
+<nav class="tabs" role="tablist"><button id="tab-games" role="tab" aria-selected="true">Games</button><button id="tab-amiibo" role="tab" aria-selected="false" hidden>Amiibo</button><button id="tab-gallery" role="tab" aria-selected="false" hidden>Gallery</button><button id="tab-nextendo" role="tab" aria-selected="false" hidden>Nextendo</button><button id="tab-system" role="tab" aria-selected="false">System</button></nav>
 <span class="link" role="status"><i></i><span class="status-off" id="status-off">Not connected</span><span class="status-on" id="status-on">Connected</span></span></header>
 <div class="shell"><p id="message" role="alert"></p>
 <main class="gate"><img src="/logo.png" alt="" width="132" height="132"><p class="kicker" id="kicker">Local network portal</p><h1 id="title">Connect to your console</h1>
@@ -241,6 +253,13 @@ a.pill#nx-open{color:var(--canvas);background:var(--text);border-color:transpare
 <label class="drop"><input id="amiibo-key-file" type="file" accept=".bin"><svg class="ico" viewBox="0 0 24 24"><circle cx="8" cy="15" r="4"/><path d="M11 12l9-9M17 6l3 3M14 9l2 2"/></svg>
 <strong id="amiibo-key-pick"></strong><span class="picked" id="amiibo-key-picked"></span></label>
 <div class="actions"><button id="amiibo-key-send" class="primary"></button><button class="danger" id="amiibo-key-remove"></button></div></div></section></div>
+<div class="view" id="view-gallery" hidden><section class="card"><p id="gallery-note" role="status" aria-live="polite"></p>
+<div class="head"><h2 id="gallery-title"></h2><p id="gallery-intro"></p></div>
+<p id="gallery-count"></p><div class="shots" id="gallery-items"></div><p id="gallery-empty" hidden></p></section>
+<div id="shot-viewer" role="dialog" aria-modal="true" tabindex="-1" hidden><div class="viewer-top"><p id="shot-title"></p><button id="shot-close"></button></div>
+<div id="shot-full" role="img"></div>
+<div class="viewer-foot"><div class="actions"><button id="shot-previous"></button><button id="shot-next"></button></div>
+<div class="actions"><button class="primary" id="shot-download"></button><button class="danger" id="shot-remove"></button></div></div></div></div>
 <div class="view" id="view-nextendo" hidden><section class="card" id="nextendo"><p class="kicker">Nextendo</p><h1 id="nx-title"></h1><p id="nx-intro"></p>
 <ol class="steps" id="nx-steps">
 <li id="nx-step-1"><span class="n">1</span><div><h3 id="nx-s1"></h3><p id="nx-s1b"></p>
@@ -319,17 +338,18 @@ const words=pt?{
  attempts:'Too many attempts. Wait one minute.',version:'Incompatible upload version. Reload this page.',idle:'Ready to import.'};
 if(es||pt){document.documentElement.lang=pt?'pt-BR':'es';for(const id of ['title','intro','label','connect','uploadtitle','uploadintro','fileslabel','namelabel','send','rename','pause','discard','privacy',
  'kicker','status-off','status-on','code-hint','files-drop','where-internal','where-developer'])$(id).textContent=words[id];}
-const labels=pt?{'tab-games':'Jogos','tab-system':'Sistema','cat-keys':'Chaves'}
-:es?{'tab-games':'Juegos','tab-system':'Sistema','cat-keys':'Claves'}:{};
+const labels=pt?{'tab-games':'Jogos','tab-gallery':'Galeria','tab-system':'Sistema','cat-keys':'Chaves'}
+:es?{'tab-games':'Juegos','tab-gallery':'Galería','tab-system':'Sistema','cat-keys':'Claves'}:{};
 const nav=pt?{add:'Adicionar jogos',uploading:'Envio em andamento'}:es?{add:'Añadir juegos',uploading:'Subida en curso'}:{add:'Add games',uploading:'Upload in progress'};
 for(const [id,text]of Object.entries(labels))$(id).textContent=text;
 if(es||pt)document.title='Portal Jadyx';
 // The header's tabs, one view each; one is shown.
-const tabs=[['tab-games','view-content'],['tab-amiibo','view-amiibo'],['tab-nextendo','view-nextendo'],['tab-system','view-system']];
+const tabs=[['tab-games','view-content'],['tab-amiibo','view-amiibo'],['tab-gallery','view-gallery'],['tab-nextendo','view-nextendo'],['tab-system','view-system']];
 function choose(group,chosen){for(const [button,view]of group){$(button).ariaSelected=String(button===chosen);$(view).hidden=button!==chosen;}}
 for(const [button]of tabs)$(button).addEventListener('click',()=>{
  const again=$(button).ariaSelected==='true';choose(tabs,button);$('message').textContent='';
  if(button==='tab-amiibo')loadAmiibo();
+ if(button==='tab-gallery')loadGallery();
  // A finished sign-in's answer stays until the player moves on.
  if(button!=='tab-nextendo'&&nxDone){nxDone=false;renderNextendo();}
  // Games pressed again, from a game or from importing, is the way back to the library.
@@ -392,6 +412,7 @@ function render(){
  renderSystem();
  renderLibrary();
  renderAmiibo();
+ renderGallery();
  renderNextendo();
 }
 // This page's version, filled in by the console when it serves it. A tab left open across a
@@ -437,7 +458,7 @@ $('pair').addEventListener('submit',async event=>{
 // so the code stays out of the history; it pairs once anyway.
 let linkedTab='';
 function openLinked(){
- const tab={games:'tab-games',amiibo:'tab-amiibo',nextendo:'tab-nextendo',system:'tab-system'}[linkedTab];linkedTab='';
+ const tab={games:'tab-games',amiibo:'tab-amiibo',gallery:'tab-gallery',nextendo:'tab-nextendo',system:'tab-system'}[linkedTab];linkedTab='';
  if(tab&&!$(tab).hidden&&$(tab).ariaSelected!=='true')$(tab).click();
 }
 (()=>{if(location.hash.length<2)return;const link=new URLSearchParams(location.hash.slice(1));
@@ -708,6 +729,11 @@ let games=[],revision=-1,libraryAt=0,gameId='',kind='update',contents=null,armed
 const covers=new Map(),gone=new Set();
 const contentTarget=()=>({key:'content',base:'/api/v1/content/uploads',tag:kind+':'+gameId,metadata:kind==='save'?{kind,application:gameId}:{kind,application:gameId,destination:contentWhere},rate:'content-rate',eta:'content-eta'});
 function node(tag,className,text){const n=document.createElement(tag);if(className)n.className=className;if(text)n.textContent=text;return n;}
+// What was fetched with the session header, handed to the browser as a file.
+function saveBlob(blob,name){
+ const url=URL.createObjectURL(blob),link=document.createElement('a');
+ link.href=url;link.download=name;document.body?.append(link);link.click();link.remove?.();setTimeout(()=>URL.revokeObjectURL(url),60000);
+}
 // Covers come with the session header, so they are fetched once into blob URLs.
 async function cover(id,art){
  art.textContent=(games.find(g=>g.id===id)?.name||'?').slice(0,1);art.style.backgroundImage='';
@@ -1027,6 +1053,127 @@ $('amiibo-key-remove').addEventListener('click',async()=>{
  catch(error){$('amiibo-note').textContent=amiiboReason(error);}
  await loadAmiibo();
 });
+// Gallery: the screenshots taken from the in-game menu. The list shows small copies the console
+// makes; the PNG itself only travels to be seen whole or downloaded.
+const galleryWords=pt?{
+ 'gallery-title':'Suas capturas','gallery-intro':'As capturas de tela que você faz no menu do jogo aparecem aqui.','gallery-empty':'Ainda não há capturas. Durante um jogo, abra o menu e faça uma captura de tela.',
+ count:n=>n+(n===1?' captura':' capturas'),view:'Ver captura',download:'Baixar',downloading:'Baixando…',remove:'Apagar',loading:'Carregando…',no_image:'Sem prévia','shot-close':'Fechar','shot-previous':'← Anterior','shot-next':'Próxima →',
+ removed:'Captura apagada.',missing:'Essa captura já não está no console.',disk:'O console não conseguiu ler ou apagar a captura.',interrupted:'Não foi possível falar com o console. Tente de novo.',unavailable:'A galeria não está disponível no momento.'
+}:es?{
+ 'gallery-title':'Tus capturas','gallery-intro':'Aquí aparecen las capturas de pantalla que haces desde el menú del juego.','gallery-empty':'Aún no hay capturas. Durante un juego, abre el menú y haz una captura de pantalla.',
+ count:n=>n+(n===1?' captura':' capturas'),view:'Ver captura',download:'Descargar',downloading:'Descargando…',remove:'Eliminar',loading:'Cargando…',no_image:'Sin vista previa','shot-close':'Cerrar','shot-previous':'← Anterior','shot-next':'Siguiente →',
+ removed:'Captura eliminada.',missing:'Esa captura ya no está en la consola.',disk:'La consola no pudo leer o eliminar la captura.',interrupted:'No se pudo hablar con la consola. Inténtalo de nuevo.',unavailable:'La galería no está disponible en este momento.'
+}:{
+ 'gallery-title':'Your screenshots','gallery-intro':'The screenshots you take from the in-game menu show up here.','gallery-empty':'No screenshots yet. While playing, open the in-game menu and take one.',
+ count:n=>n+(n===1?' screenshot':' screenshots'),view:'View screenshot',download:'Download',downloading:'Downloading…',remove:'Delete',loading:'Loading…',no_image:'No preview','shot-close':'Close','shot-previous':'← Previous','shot-next':'Next →',
+ removed:'Screenshot deleted.',missing:'That screenshot is no longer on the console.',disk:'The console could not read or delete the screenshot.',interrupted:'Could not reach the console. Try again.',unavailable:'The gallery is not available right now.'
+};
+for(const id of ['gallery-title','gallery-intro','gallery-empty','shot-close','shot-previous','shot-next'])$(id).textContent=galleryWords[id];
+// One tile per screenshot, kept while it exists so its picture is fetched once. `whole` is the PNG
+// in the viewer; `viewed` its name, empty while the viewer is closed.
+let captures=[],viewed='',whole=null,shotDownloading='';
+const shots=new Map(),thumbnailQueue=[];let thumbnailsLoading=0;
+const galleryReason=error=>galleryWords[error.message]||words[error.message]||words.interrupted;
+const galleryPath=(route,name)=>'/api/v1/gallery/'+route+'?name='+encodeURIComponent(name);
+// Names carry the console's local time: jadyx_YYYY-MM-DD_HH-MM-SS.png.
+function shotDate(name){
+ const parts=(name.match(/\d+/g)||[]).map(Number);
+ return new Date(parts[0],parts[1]-1,parts[2],parts[3],parts[4],parts[5]).toLocaleString(pt?'pt-BR':es?'es':'en',{dateStyle:'medium',timeStyle:'medium'});
+}
+// Pictures are asked for as they come into view, two at a time, so the console stays responsive.
+const shotWatcher=typeof IntersectionObserver==='function'?new IntersectionObserver(entries=>{for(const entry of entries)if(entry.isIntersecting){shotWatcher.unobserve(entry.target);queueThumbnail(entry.target.dataset.name);}},{rootMargin:'300px'}):null;
+function queueThumbnail(name){thumbnailQueue.push(name);loadThumbnails();}
+function loadThumbnails(){
+ while(thumbnailsLoading<2&&thumbnailQueue.length){
+  const name=thumbnailQueue.shift();if(!shots.has(name))continue;
+  thumbnailsLoading++;
+  api(galleryPath('thumbnail',name)).then(r=>r.blob()).then(blob=>{
+   const shot=shots.get(name);if(!shot)return;
+   shot.url=URL.createObjectURL(blob);shot.image.style.backgroundImage='url("'+shot.url+'")';shot.image.textContent='';
+  }).catch(()=>{const shot=shots.get(name);if(shot){shot.failed=true;shot.image.textContent=galleryWords.no_image;}}).finally(()=>{thumbnailsLoading--;loadThumbnails();});
+ }
+}
+function askThumbnail(shot,name){shot.failed=false;if(shotWatcher)shotWatcher.observe(shot.image);else queueThumbnail(name);}
+function makeShot({name,bytes}){
+ const tile=node('div','shot'),image=node('button','shot-image'),text=node('div'),actions=node('div','actions'),download=node('button'),remove=node('button','danger');
+ image.type='button';image.dataset.name=name;image.ariaLabel=galleryWords.view+' · '+shotDate(name);
+ image.addEventListener('click',()=>viewShot(name));
+ download.addEventListener('click',()=>downloadShot(name));remove.addEventListener('click',()=>removeShot(name));
+ text.append(node('b','',shotDate(name)),node('small','',size(bytes)));actions.append(download,remove);tile.append(image,text,actions);
+ const shot={tile,image,download,remove,url:'',failed:false};shots.set(name,shot);askThumbnail(shot,name);return shot;
+}
+function forgetShot(name){
+ const shot=shots.get(name);if(!shot)return;
+ shotWatcher?.unobserve(shot.image);if(shot.url)URL.revokeObjectURL(shot.url);shots.delete(name);
+}
+async function loadGallery(){
+ try{captures=(await(await api('/api/v1/gallery')).json()).captures;$('gallery-note').textContent='';showCaptures();}
+ catch(error){$('gallery-note').textContent=galleryReason(error);}
+}
+function showCaptures(){
+ const names=new Set(captures.map(capture=>capture.name));
+ for(const name of [...shots.keys()])if(!names.has(name))forgetShot(name);
+ $('gallery-items').replaceChildren(...captures.map(capture=>{
+  const shot=shots.get(capture.name);if(shot?.failed)askThumbnail(shot,capture.name);
+  return (shot||makeShot(capture)).tile;
+ }));
+ $('gallery-count').textContent=captures.length?galleryWords.count(captures.length):'';$('gallery-empty').hidden=captures.length>0;
+ if(viewed&&!names.has(viewed))closeViewer();
+ renderGallery();
+}
+// Only labels change here, every second: the tiles stay, and with them the keyboard focus.
+function renderGallery(){
+ const on=!!session&&!!state.gallery;
+ $('tab-gallery').hidden=!on;if(!on&&!$('view-gallery').hidden){closeViewer();choose(tabs,'tab-games');}
+ if(!on||$('view-gallery').hidden)return;
+ const label=(name,download,remove)=>{
+  download.disabled=!!shotDownloading;download.textContent=shotDownloading===name?galleryWords.downloading:galleryWords.download;
+  remove.textContent=armed==='gallery:'+name?libraryWords.confirm:galleryWords.remove;
+ };
+ for(const [name,shot]of shots)label(name,shot.download,shot.remove);
+ if(!viewed)return;
+ label(viewed,$('shot-download'),$('shot-remove'));
+ const at=captures.findIndex(capture=>capture.name===viewed);
+ $('shot-previous').disabled=at<=0;$('shot-next').disabled=at<0||at===captures.length-1;
+}
+function dropWhole(){if(whole?.url)URL.revokeObjectURL(whole.url);whole=null;$('shot-full').style.backgroundImage='';}
+async function viewShot(name){
+ dropWhole();viewed=name;const mine=whole={blob:null,url:''};
+ $('shot-title').textContent=$('shot-full').ariaLabel=shotDate(name);$('shot-full').textContent=galleryWords.loading;
+ $('shot-viewer').hidden=false;$('shot-viewer').focus();renderGallery();
+ try{
+  const blob=await(await api(galleryPath('file',name))).blob();if(whole!==mine)return;
+  mine.blob=blob;mine.url=URL.createObjectURL(blob);$('shot-full').style.backgroundImage='url("'+mine.url+'")';$('shot-full').textContent='';
+ }catch(error){if(whole===mine)$('shot-full').textContent=galleryReason(error);}
+}
+function closeViewer(){
+ if(!viewed)return;const shot=shots.get(viewed);
+ viewed='';dropWhole();$('shot-viewer').hidden=true;shot?.image.focus();
+}
+function stepShot(by){const next=captures[captures.findIndex(capture=>capture.name===viewed)+by];if(next)viewShot(next.name);}
+// The viewer covers the note, so what went wrong there is said in its title.
+function sayGallery(text){$('gallery-note').textContent=text;if(viewed&&text)$('shot-title').textContent=text;}
+async function downloadShot(name){
+ if(shotDownloading)return;shotDownloading=name;sayGallery('');renderGallery();
+ try{saveBlob(viewed===name&&whole?.blob||await(await api(galleryPath('file',name))).blob(),name);}
+ catch(error){sayGallery(galleryReason(error));}
+ shotDownloading='';renderGallery();
+}
+async function removeShot(name){
+ if(!arm('gallery:'+name))return;
+ try{await api(galleryPath('file',name),{method:'DELETE'});}
+ catch(error){if(error.message!=='missing'){sayGallery(galleryReason(error));renderGallery();return;}}
+ // Deleted from the viewer: go on with the next one, or the one before the last.
+ const at=captures.findIndex(capture=>capture.name===name);captures=captures.filter(capture=>capture.name!==name);
+ if(viewed===name){const next=captures[at]||captures[at-1];if(next)viewShot(next.name);else closeViewer();}
+ $('gallery-note').textContent=galleryWords.removed;showCaptures();
+}
+$('shot-close').addEventListener('click',closeViewer);
+$('shot-previous').addEventListener('click',()=>stepShot(-1));$('shot-next').addEventListener('click',()=>stepShot(1));
+$('shot-download').addEventListener('click',()=>downloadShot(viewed));$('shot-remove').addEventListener('click',()=>removeShot(viewed));
+$('shot-viewer').addEventListener('keydown',event=>{
+ if(event.key==='Escape')closeViewer();else if(event.key==='ArrowLeft')stepShot(-1);else if(event.key==='ArrowRight')stepShot(1);
+});
 // Nextendo: the console waits for a sign-in it can't show. Its page opens here, and the address
 // that page ends on goes back to the console, which keeps the other half of the exchange.
 const nxWords=pt?{
@@ -1099,14 +1246,11 @@ $('kind-save').addEventListener('click',()=>chooseKind('save'));
 $('save-help-toggle').addEventListener('click',()=>showSaveHelp($('save-help').hidden,false));
 $('save-error-help').addEventListener('click',()=>showSaveHelp(true,true));
 $('save-file').addEventListener('change',()=>{picked('save-picked','save-file');clearSaveError();});
-// Fetched with the session header, then handed to the browser as a file.
 $('save-download').addEventListener('click',async()=>{
  if(!gameId||saveDownloading)return;const id=gameId;
  saveDownloading=true;clearSaveError();$('library-note').textContent='';$('message').textContent='';render();
  try{
-  const blob=await(await api('/api/v1/library/'+id+'/save')).blob(),url=URL.createObjectURL(blob),link=document.createElement('a');
-  link.href=url;link.download=id.toUpperCase()+'-save.zip';document.body?.append(link);link.click();link.remove?.();
-  setTimeout(()=>URL.revokeObjectURL(url),60000);$('library-note').textContent=saveWords.downloaded;
+  saveBlob(await(await api('/api/v1/library/'+id+'/save')).blob(),id.toUpperCase()+'-save.zip');$('library-note').textContent=saveWords.downloaded;
  }catch(error){saveError(error,true);}finally{saveDownloading=false;render();}
 });
 $('save-send').addEventListener('click',async()=>{
