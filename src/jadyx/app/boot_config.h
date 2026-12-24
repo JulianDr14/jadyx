@@ -446,6 +446,8 @@ struct BootConfig {
     bool astc_fresh{};
     /// "depth_color_copy=direct|skip_in|skip_out|skip": see D3D12::SetDepthColorCopyMode.
     u32 depth_color_copy_mode{};
+    /// "stencil_split=0": draw once with the front stencil state (hang A/B).
+    bool stencil_face_splits{true};
     /// Played by hand ("play=1"): runs until the app is closed, without frame dumps or draw trace.
     bool play{};
     /// Every minute of play, the process heaps and the memory map ("memory_audit=0" turns it off):

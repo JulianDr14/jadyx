@@ -63,6 +63,10 @@ private:
     DrawHunt& draw_hunt; ///< constructed after this; only used once the rasterizer runs
 };
 
+/// Hang A/B ("stencil_split=0"): two-sided stencil draws once, with the front state.
+void SetStencilFaceSplits(bool enabled);
+[[nodiscard]] bool StencilFaceSplitsEnabled() noexcept;
+
 class RasterizerD3D12 final : public VideoCore::RasterizerInterface,
                               protected VideoCommon::ChannelSetupCaches<VideoCommon::ChannelInfo> {
 public:
@@ -282,7 +286,8 @@ private:
     void DrawStencilFaces(GraphicsPipeline& pipeline, Maxwell::PrimitiveTopology topology,
                           Draw&& draw) {
         const auto& regs = maxwell3d->regs;
-        if (regs.stencil_enable == 0 || regs.stencil_two_side_enable == 0 ||
+        if (!StencilFaceSplitsEnabled() || regs.stencil_enable == 0 ||
+            regs.stencil_two_side_enable == 0 ||
             (regs.stencil_front_ref == regs.stencil_back_ref &&
              static_cast<u8>(regs.stencil_front_func_mask) ==
                  static_cast<u8>(regs.stencil_back_func_mask) &&

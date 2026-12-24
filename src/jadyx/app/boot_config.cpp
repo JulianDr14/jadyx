@@ -382,6 +382,11 @@ void ParseBootConfigFile(const std::string& install_path, BootConfig& config) {
                 WriteDiag("boot.cfg: " + line + " (depth/color copies left out, hang A/B)");
                 continue;
             }
+            if (line == "stencil_split=0") {
+                config.stencil_face_splits = false;
+                WriteDiag("boot.cfg: stencil face splits off (front stencil state only)");
+                continue;
+            }
             if (line == "hang_skip=1") {
                 config.hang_skip = true;
                 WriteDiag("boot.cfg: the hang draw is skipped");

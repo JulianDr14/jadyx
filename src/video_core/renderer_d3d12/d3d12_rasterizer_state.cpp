@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: Copyright 2026 Jadyx Project
 // SPDX-License-Identifier: GPL-3.0-or-later
 
+#include <atomic>
 #include <algorithm>
 #include <array>
 #include <cmath>
@@ -28,6 +29,18 @@
 // root arguments, set only when they differ from what the command list holds.
 
 namespace D3D12 {
+
+namespace {
+std::atomic<bool> stencil_face_splits{true};
+} // Anonymous namespace
+
+void SetStencilFaceSplits(bool enabled) {
+    stencil_face_splits.store(enabled, std::memory_order_relaxed);
+}
+
+bool StencilFaceSplitsEnabled() noexcept {
+    return stencil_face_splits.load(std::memory_order_relaxed);
+}
 
 namespace {
 

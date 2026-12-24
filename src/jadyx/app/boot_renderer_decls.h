@@ -71,6 +71,7 @@ void SetSkipMinMaxFilter(bool enabled); // d3d12_texture_cache.h
 void SetEmulateMinMaxFilter(bool enabled); // d3d12_texture_cache.h
 void SetAstcGpuFresh(bool enabled); // d3d12_texture_cache.h
 void SetDepthColorCopyMode(u32 mode);       // d3d12_texture_cache.h
+void SetStencilFaceSplits(bool enabled);    // d3d12_rasterizer.h
 void SetGpuBasedValidation(bool enabled, bool deferred);         // d3d12_device.h
 void ArmGpuBasedValidation(bool armed);                         // d3d12_device.h
 bool GpuBasedValidationDeferred();                              // d3d12_device.h
