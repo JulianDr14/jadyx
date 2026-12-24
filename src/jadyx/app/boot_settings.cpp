@@ -361,7 +361,7 @@ void ApplyBootConfig(const BootConfig& config, const BootSurface& surface, bool 
     D3D12::SetDxilDiskCacheEnabled(config.dxil_cache);
     D3D12::SetAstcGpuSync(config.astc_sync);
     D3D12::SetAstcGpuFresh(config.astc_fresh);
-    D3D12::SetDirectDepthColorCopy(config.direct_depth_color_copy);
+    D3D12::SetDepthColorCopyMode(config.depth_color_copy_mode);
     D3D12::SetDescriptorRemovalChecks(config.descriptor_checks);
     D3D12::SetDredEnabled(config.dred);
     D3D12::SetGpuBreadcrumbsEnabled(config.gpu_breadcrumbs);

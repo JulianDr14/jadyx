@@ -441,8 +441,8 @@ struct BootConfig {
     bool log_export_gate{};
     bool astc_sync{};
     bool astc_fresh{};
-    /// "depth_color_copy=direct": see D3D12::SetDirectDepthColorCopy.
-    bool direct_depth_color_copy{};
+    /// "depth_color_copy=direct|skip_in|skip_out|skip": see D3D12::SetDepthColorCopyMode.
+    u32 depth_color_copy_mode{};
     /// Played by hand ("play=1"): runs until the app is closed, without frame dumps or draw trace.
     bool play{};
     /// Every minute of play, the process heaps and the memory map ("memory_audit=0" turns it off):

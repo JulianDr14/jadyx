@@ -370,8 +370,16 @@ void ParseBootConfigFile(const std::string& install_path, BootConfig& config) {
                 continue;
             }
             if (line == "depth_color_copy=direct") {
-                config.direct_depth_color_copy = true;
+                config.depth_color_copy_mode = 1;
                 WriteDiag("boot.cfg: depth/color image copies go direct (no buffer)");
+                continue;
+            }
+            if (line == "depth_color_copy=skip_in" || line == "depth_color_copy=skip_out" ||
+                line == "depth_color_copy=skip") {
+                config.depth_color_copy_mode = line == "depth_color_copy=skip_in"    ? 2
+                                               : line == "depth_color_copy=skip_out" ? 3
+                                                                                     : 4;
+                WriteDiag("boot.cfg: " + line + " (depth/color copies left out, hang A/B)");
                 continue;
             }
             if (line == "hang_skip=1") {

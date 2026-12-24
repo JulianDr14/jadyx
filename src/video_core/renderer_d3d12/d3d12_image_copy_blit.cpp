@@ -25,7 +25,8 @@ namespace D3D12 {
 using namespace TextureDetail;
 
 namespace {
-std::atomic<bool> direct_depth_color_copy{false};
+/// DepthColorCopyMode: 0 default, 1 direct, 2 skip into depth, 3 skip out of depth, 4 skip both.
+std::atomic<u32> depth_color_copy_mode{0};
 
 /// One side a depth-stencil resource and the other a color one, neither multisampled. Vulkan
 /// forbids image copies between the two and vkd3d moves them through a buffer; a direct
@@ -195,6 +196,32 @@ void TextureCacheRuntime::CopyImage(Image& dst, Image& src, std::span<const Imag
         dst.CopyDepthStencilFrom(src, copies);
         return;
     }
+    const u32 copy_mode = depth_color_copy_mode.load(std::memory_order_relaxed);
+    const bool mixes = MixesDepthAndColor(dst, src);
+    if (mixes && copy_mode >= 2) [[unlikely]] {
+        // Hang A/B ("depth_color_copy=skip_in/skip_out/skip"): leave the copy out on purpose.
+        const bool into_depth =
+            (dst.Handle()->GetDesc().Flags & D3D12_RESOURCE_FLAG_ALLOW_DEPTH_STENCIL) != 0;
+        if (copy_mode == 4 || (copy_mode == 2) == into_depth) {
+            static std::atomic<u64> skipped{};
+            const u64 count = skipped.fetch_add(1, std::memory_order_relaxed);
+            if ((count & (count - 1)) == 0) {
+                LOG_WARNING(Render, "D3D12: depth/color copy {} skipped (A/B, {} so far): {} -> {}",
+                            into_depth ? "into depth" : "out of depth", count + 1,
+                            src.info.format, dst.info.format);
+            }
+            return;
+        }
+    }
+    const bool mixes_depth_and_color = mixes && copy_mode != 1;
+    if (mixes_depth_and_color && CopiedWhole(dst) &&
+        CopyColorIntoDepth(dst, src, copies)) [[unlikely]] {
+        // Into depth, a draw (before any copy-state barrier, which it does not need): any copy
+        // into a depth image (direct or from a buffer) left it in a state the next depth draws
+        // hung on (AMD, PC and Series). A depth write keeps the image's compression metadata in
+        // step, and costs one draw instead of two copies.
+        return;
+    }
     src.Transition(D3D12_RESOURCE_STATE_COPY_SOURCE);
     dst.Transition(D3D12_RESOURCE_STATE_COPY_DEST);
     // In the resource's own blocks: a decoded array copies texel by texel.
@@ -215,10 +242,8 @@ void TextureCacheRuntime::CopyImage(Image& dst, Image& src, std::span<const Imag
         CopyThroughBuffer(dst, src, copies);
         return;
     }
-    if (MixesDepthAndColor(dst, src) &&
-        !direct_depth_color_copy.load(std::memory_order_relaxed)) [[unlikely]] {
-        // The color side goes to a pooled buffer and the depth side reads it whole: two copies
-        // of one subresource, no new resources once the pool is warm.
+    if (mixes_depth_and_color) [[unlikely]] {
+        // Out of depth, or when the draw cannot be made: through a pooled buffer.
         CopyThroughBuffer(dst, src, copies);
         return;
     }
@@ -391,8 +416,82 @@ bool TextureCacheRuntime::CopyDecodedBlocks(Image& dst, Image& src,
     }
     return true;
 }
-void SetDirectDepthColorCopy(bool enabled) {
-    direct_depth_color_copy.store(enabled, std::memory_order_relaxed);
+bool TextureCacheRuntime::CopyColorIntoDepth(Image& dst, Image& src,
+                                             std::span<const ImageCopy> copies) {
+    if (!blit_helper || !blit_helper->IsAvailable()) {
+        return false;
+    }
+    const D3D12_RESOURCE_DESC src_desc = src.Handle()->GetDesc();
+    const D3D12_RESOURCE_DESC dst_desc = dst.Handle()->GetDesc();
+    // The helper reads a Texture2D view: a source of one layer, and depth that is not planar.
+    if (src_desc.Dimension != D3D12_RESOURCE_DIMENSION_TEXTURE2D ||
+        dst_desc.Dimension != D3D12_RESOURCE_DIMENSION_TEXTURE2D ||
+        src_desc.DepthOrArraySize != 1 || dst.IsDepthStencilPlanar() ||
+        VideoCore::Surface::IsPixelFormatInteger(src.info.format)) {
+        return false;
+    }
+    for (const ImageCopy& copy : copies) {
+        if (copy.src_subresource.base_layer != 0 || copy.src_subresource.num_layers != 1 ||
+            copy.dst_subresource.num_layers != 1 ||
+            static_cast<u32>(copy.src_subresource.base_level) < src.LevelBias() ||
+            static_cast<u32>(copy.dst_subresource.base_level) < dst.LevelBias()) {
+            return false;
+        }
+    }
+    const DXGI_FORMAT dsv_format = Format(dst.info.format).dsv;
+    if (dsv_format == DXGI_FORMAT_UNKNOWN) {
+        return false;
+    }
+    ID3D12Device* const device_handle = device.Get();
+    for (const ImageCopy& copy : copies) {
+        src.Transition(D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
+        dst.Transition(D3D12_RESOURCE_STATE_DEPTH_WRITE);
+        const u32 src_mip = static_cast<u32>(copy.src_subresource.base_level) - src.LevelBias();
+        const u32 dst_mip = static_cast<u32>(copy.dst_subresource.base_level) - dst.LevelBias();
+        const u32 dst_layer = static_cast<u32>(copy.dst_subresource.base_layer);
+        const VideoCommon::Extent2D src_size{
+            static_cast<u32>(std::max<u64>(1, src_desc.Width >> src_mip)),
+            std::max(1U, src_desc.Height >> src_mip)};
+        const D3D12_SHADER_RESOURCE_VIEW_DESC srv_desc{
+            .Format = src.ViewFormat(),
+            .ViewDimension = D3D12_SRV_DIMENSION_TEXTURE2D,
+            .Shader4ComponentMapping = D3D12_DEFAULT_SHADER_4_COMPONENT_MAPPING,
+            .Texture2D = {.MostDetailedMip = src_mip, .MipLevels = 1}};
+        const D3D12_CPU_DESCRIPTOR_HANDLE srv = view_descriptors.Allocate();
+        device_handle->CreateShaderResourceView(src.Handle(), &srv_desc, srv);
+        D3D12_DEPTH_STENCIL_VIEW_DESC dsv_desc{.Format = dsv_format,
+                                               .Flags = D3D12_DSV_FLAG_NONE};
+        dsv_desc.ViewDimension = D3D12_DSV_DIMENSION_TEXTURE2DARRAY;
+        dsv_desc.Texture2DArray = {dst_mip, dst_layer, 1};
+        const D3D12_CPU_DESCRIPTOR_HANDLE dsv = dsv_descriptors.Allocate();
+        device_handle->CreateDepthStencilView(dst.Handle(), &dsv_desc, dsv);
+        const s32 width = static_cast<s32>(copy.extent.width);
+        const s32 height = static_cast<s32>(copy.extent.height);
+        const VideoCommon::Region2D dst_region{
+            .start = {copy.dst_offset.x, copy.dst_offset.y},
+            .end = {copy.dst_offset.x + width, copy.dst_offset.y + height}};
+        const VideoCommon::Region2D src_region{
+            .start = {copy.src_offset.x, copy.src_offset.y},
+            .end = {copy.src_offset.x + width, copy.src_offset.y + height}};
+        const bool drew = blit_helper->BlitDepth({dsv, dsv_format, 1}, srv, dst_region,
+                                                 src_region, src_size);
+        // Recorded already: CPU descriptors are copied into the ring when uploaded.
+        view_descriptors.Free(srv);
+        dsv_descriptors.Free(dsv);
+        if (!drew) {
+            // The helper left the target untouched: this copy goes through a buffer.
+            WarnOnce(logged_depth_stencil_copy, "color to depth draw {} -> {} failed; copied "
+                     "through a buffer", src.info.format, dst.info.format);
+            src.Transition(D3D12_RESOURCE_STATE_COPY_SOURCE);
+            dst.Transition(D3D12_RESOURCE_STATE_COPY_DEST);
+            CopyThroughBuffer(dst, src, std::span{&copy, 1});
+        }
+    }
+    return true;
+}
+
+void SetDepthColorCopyMode(u32 mode) {
+    depth_color_copy_mode.store(mode, std::memory_order_relaxed);
 }
 
 void TextureCacheRuntime::CopyThroughBuffer(Image& dst, Image& src,
