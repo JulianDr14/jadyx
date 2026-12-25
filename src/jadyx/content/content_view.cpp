@@ -132,7 +132,8 @@ void DrawContentPanel(UiPainter& paint, const ContentSession& session, std::wstr
     std::vector<Row> rows;
     switch (view.screen) {
     case Screen::Manager:
-        rows.push_back({std::wstring{Tr(T::ContentInstall)}, std::wstring{Tr(T::ContentInstallHint)}});
+        // Its explanation is on the card at the right, which has the room for all of it.
+        rows.push_back({std::wstring{Tr(T::ContentInstall)}, {}});
         for (size_t i = 0; i < view.rows.size(); ++i)
             rows.push_back({Label(view.rows[i]), Detail(view.rows[i], view.row_errors[i]), view.rows[i].enabled});
         break;
@@ -210,8 +211,9 @@ void DrawContentPanel(UiPainter& paint, const ContentSession& session, std::wstr
         paint.SelectionCard(56, y, row_width, 44, i == view.selected, 12);
         paint.Icon(rows[i].checked ? UiIcon::Game : UiIcon::Folder, 76, y + 8,
                    rows[i].checked ? Palette::Text : Palette::TextSecondary);
-        paint.Text(rows[i].name, 126, y + 2, 17, Palette::Text, row_width - 94, 24, true);
-        paint.Text(rows[i].detail, 126, y + 26, 12, Palette::TextHint, row_width - 94, 16);
+        const bool alone = rows[i].detail.empty();
+        paint.Text(rows[i].name, 126, y + (alone ? 11 : 4), 17, Palette::Text, row_width - 94, 24, true);
+        if (!alone) paint.Text(rows[i].detail, 126, y + 26, 12, Palette::TextHint, row_width - 94, 16);
     }
     paint.ScrollIndicator(56 + row_width + 14, Rows, (VisibleRows - 1) * RowStride + 44, first,
                           VisibleRows, rows.size());
