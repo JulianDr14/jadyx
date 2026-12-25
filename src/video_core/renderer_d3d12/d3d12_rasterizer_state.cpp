@@ -69,7 +69,8 @@ void RasterizerD3D12::BindDrawState(const GraphicsPipeline& pipeline,
                                     const PipelineBindings& bindings,
                                     const Framebuffer& framebuffer, const DrawParams& params,
                                     Maxwell::PrimitiveTopology topology,
-                                    std::span<const D3D12_CPU_DESCRIPTOR_HANDLE> compatible_targets) {
+                                    std::span<const D3D12_CPU_DESCRIPTOR_HANDLE> compatible_targets,
+                                    bool pending) {
     const auto& regs = maxwell3d->regs;
     const PipelineLayout& layout = pipeline.Layout();
     CommandStream* const cmd = scheduler.CommandList();
@@ -89,7 +90,9 @@ void RasterizerD3D12::BindDrawState(const GraphicsPipeline& pipeline,
         command_state.graphics_root = layout.Handle();
         command_state.root_args = {};
     }
-    scheduler.SetPipelineState(pipeline.Handle());
+    if (!pending) {
+        scheduler.SetPipelineState(pipeline.Handle());
+    }
     MarkGpuCommands(cmd, "draw VS/PS", pipeline.Key().unique_hashes[1],
                     pipeline.Key().unique_hashes[5]);
 

@@ -16,6 +16,7 @@ std::atomic<u32> pipeline_boot_workers{0};
 std::atomic<u32> build_base_priority{0};
 std::atomic<u32> build_boost_priority{0};
 std::atomic_bool build_lend{true};
+std::atomic_bool pipeline_defer{true};
 std::atomic<VideoCore::FramePipeline::Mode> pso_budget{VideoCore::FramePipeline::Mode::Off};
 std::atomic<VideoCore::FramePipeline::Mode> pso_loading{VideoCore::FramePipeline::Mode::Off};
 u64 pending_wait_us{}; // GPU thread
@@ -109,6 +110,14 @@ void SetPipelineBuildLend(bool lend) {
 
 bool GetPipelineBuildLend() noexcept {
     return build_lend.load(std::memory_order_relaxed);
+}
+
+void SetPipelineDefer(bool defer) {
+    pipeline_defer.store(defer, std::memory_order_relaxed);
+}
+
+bool GetPipelineDefer() noexcept {
+    return pipeline_defer.load(std::memory_order_relaxed);
 }
 
 PendingDrawAction DecidePendingDraw(AsyncPipelines mode, u32 small_draws,

@@ -274,7 +274,10 @@ private:
                                u32 instance_count);
     void RecordDraw(GraphicsPipeline& pipeline, const PipelineBindings& bindings,
                     const Framebuffer& framebuffer, const DrawParams& params,
-                    Maxwell::PrimitiveTopology topology);
+                    Maxwell::PrimitiveTopology topology, bool pending = false);
+    /// Whether a draw whose pipeline is still building can be recorded ahead of it (pso_defer): it
+    /// takes nothing from the PSO but the PSO, and no diagnostic looks at it.
+    [[nodiscard]] bool CanDeferDraw(const GraphicsPipeline& pipeline) const;
     /// Records a bound draw. D3D12 has one stencil reference and one pair of masks, so when the
     /// guest gives each face its own, the faces are drawn apart, each with a pipeline that culls
     /// the other.
@@ -306,7 +309,8 @@ private:
     void BindDrawState(const GraphicsPipeline& pipeline, const PipelineBindings& bindings,
                        const Framebuffer& framebuffer, const DrawParams& params,
                        Maxwell::PrimitiveTopology topology,
-                       std::span<const D3D12_CPU_DESCRIPTOR_HANDLE> compatible_targets = {});
+                       std::span<const D3D12_CPU_DESCRIPTOR_HANDLE> compatible_targets = {},
+                       bool pending = false);
     /// With dred=1, traces the guest constant buffers of a draw whose vertex shader dump_shader
     /// names.
     void TraceWatchedVertexShader(u64 vertex_shader);

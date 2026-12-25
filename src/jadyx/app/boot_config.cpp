@@ -210,6 +210,10 @@ void ParseBootConfigFile(const std::string& install_path, BootConfig& config) {
                     static_cast<u32>(std::strtoul(line.c_str() + 10, nullptr, 10)), 4U);
                 WriteDiag("boot.cfg: waited pipeline build priority level " +
                           std::to_string(config.pso_boost));
+            } else if (line.starts_with("pso_defer=")) {
+                config.pso_defer = line != "pso_defer=0";
+                WriteDiag(config.pso_defer ? "boot.cfg: draws are recorded ahead of their pipelines"
+                                           : "boot.cfg: draws wait for their pipelines");
             } else if (line.starts_with("pso_lend=")) {
                 config.pso_lend = line != "pso_lend=0";
                 WriteDiag(config.pso_lend ? "boot.cfg: waiters lend their CPUs to pipeline builds"
@@ -576,6 +580,7 @@ void ParseBootConfigFile(const std::string& install_path, BootConfig& config) {
                 line.starts_with("pso_priority=") ||
                 line.starts_with("pso_boost=") ||
                 line.starts_with("pso_lend=") ||
+                line.starts_with("pso_defer=") ||
                 line.starts_with("pso_blobs=")) {
                 parse_pipeline_key(line);
                 continue;
