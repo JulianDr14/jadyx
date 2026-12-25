@@ -1435,6 +1435,37 @@ ComputePipeline* PipelineCache::CurrentComputePipeline() {
     return pipeline.get();
 }
 
+namespace {
+/// The player's own lists from another console or a backup (any d3d12.bin dropped in the game's
+/// "import" folder): joined to this console's before it is read, so the loading screen builds
+/// them. Each file is taken once; one that is not a list of this version is left with ".rejected".
+void ImportShaderLists(const std::filesystem::path& folder, const std::filesystem::path& cache) {
+    std::error_code ec;
+    std::vector<std::filesystem::path> files;
+    for (std::filesystem::directory_iterator it{folder, ec}, end; !ec && it != end;
+         it.increment(ec)) {
+        if (it->path().extension() == ".bin") {
+            files.push_back(it->path());
+        }
+    }
+    for (const auto& file : files) {
+        const auto result = VideoCommon::ImportPipelines(
+            file, cache, CACHE_VERSION, sizeof(GraphicsPipelineCacheKey),
+            sizeof(ComputePipelineCacheKey));
+        if (result) {
+            LOG_INFO(Render, "D3D12: shader list imported: {} pipelines, {} of them new",
+                     result->found, result->added);
+            std::filesystem::remove(file, ec);
+        } else {
+            LOG_ERROR(Render, "D3D12: a shader list in the import folder is not usable");
+            auto rejected = file;
+            rejected += ".rejected";
+            std::filesystem::rename(file, rejected, ec);
+        }
+    }
+}
+} // Anonymous namespace
+
 void PipelineCache::LoadDiskResources(u64 title_id, std::stop_token stop_loading,
                                       const VideoCore::DiskResourceLoadCallback& callback) {
     if (title_id == 0) {
@@ -1452,6 +1483,7 @@ void PipelineCache::LoadDiskResources(u64 title_id, std::stop_token stop_loading
     }
     pipeline_cache_filename = base_dir / "d3d12.bin";
     hot_pipelines_filename = base_dir / "d3d12_hot.bin";
+    ImportShaderLists(base_dir / "import", pipeline_cache_filename);
     if (IsDxilDiskCacheEnabled() && compiler.TranslatorGeneration() != 0) {
         GetDxilDiskCache().Open(base_dir / "d3d12_dxil.bin", compiler.TranslatorGeneration());
     } else {
