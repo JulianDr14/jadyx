@@ -38,6 +38,7 @@
 #include "common/fs/path_util.h"
 #include "common/host_memory.h"
 #include "common/permafrost.h"
+#include "common/scm_rev.h"
 #include "jadyx/app/alloc_watch.h"
 #include "jadyx/app/boot_config.h"
 #include "jadyx/app/boot_crash.h"
@@ -196,6 +197,33 @@ LaunchConfig ReadLaunchConfig(const std::filesystem::path& install) {
     return cfg;
 }
 
+// The output size this build failed to start a game at ("version WxH"), in LocalState.
+std::filesystem::path FailedOutputPath() {
+    return std::filesystem::path{std::wstring{
+               Windows::Storage::ApplicationData::Current().LocalFolder().Path()}} /
+           L"output-failed.txt";
+}
+
+std::string FailedOutputKey(u32 width, u32 height) {
+    return std::string{Common::g_scm_desc} + " " + std::to_string(width) + "x" + std::to_string(height);
+}
+
+void RememberFailedOutput(u32 width, u32 height) {
+    std::ofstream{FailedOutputPath(), std::ios::trunc} << FailedOutputKey(width, height);
+}
+
+void ForgetFailedOutput() {
+    std::error_code ec;
+    std::filesystem::remove(FailedOutputPath(), ec);
+}
+
+/// A new version or another display mode tries again.
+bool OutputFailedBefore(u32 width, u32 height) {
+    std::ifstream file{FailedOutputPath()};
+    std::string line;
+    return std::getline(file, line) && line == FailedOutputKey(width, height);
+}
+
 // The swapchain the size of the TV's current mode (3840x2160 on a 4K TV); the
 // window's own size (1920x1080 on the console) when the mode is not larger.
 Jadyx::BootSurface ScreenSurface(const Jadyx::BootSurface& surface, u32 session) {
@@ -214,6 +242,11 @@ Jadyx::BootSurface ScreenSurface(const Jadyx::BootSurface& surface, u32 session)
         }
     } catch (const winrt::hresult_error& e) {
         WriteDiag("output: no display mode: " + winrt::to_string(e.message()));
+    }
+    if (screen.width > surface.width && OutputFailedBefore(screen.width, screen.height)) {
+        WriteDiag("output: " + std::to_string(screen.width) + "x" + std::to_string(screen.height) +
+                  " failed before; using the window's size");
+        return surface;
     }
     return screen;
 }
@@ -380,6 +413,21 @@ void RunBootWorker(const Jadyx::BootSurface& surface, const std::optional<std::s
             WritePulseLog("booting the game fresh after a failed resume");
             config.pulse_resume = false;
             rc = Jadyx::RunHeadlessBoot(nro_path, surface, config);
+        }
+        // A swapchain larger than the window loses the device on some consoles (0x887A0007). The
+        // size is remembered, so later launches start at the window's.
+        if (rc == 2 && surface.plain_width != 0 && surface.width > surface.plain_width) {
+            RememberFailedOutput(surface.width, surface.height);
+            WriteDiag("output: the start at " + std::to_string(surface.width) + "x" +
+                      std::to_string(surface.height) + " failed; retrying at " +
+                      std::to_string(surface.plain_width) + "x" +
+                      std::to_string(surface.plain_height));
+            Jadyx::BootSurface plain = surface;
+            plain.width = plain.screen_width = plain.plain_width;
+            plain.height = plain.screen_height = plain.plain_height;
+            rc = Jadyx::RunHeadlessBoot(nro_path, plain, config);
+            // It fails at any size: the game's fault, not the output's.
+            if (rc == 2) ForgetFailedOutput();
         }
         boot_status.store(rc);
         WriteDiag("RunHeadlessBoot returned " + std::to_string(rc) + " | " + MemoryReport());
