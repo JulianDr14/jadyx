@@ -14,6 +14,7 @@
 #include "common/scratch_buffer.h"
 #include "common/settings_enums.h"
 
+#include "video_core/host1x/gpu_device_memory_manager.h"
 #include "video_core/surface.h"
 #include "video_core/texture_cache/image_base.h"
 #include "video_core/texture_cache/types.h"
@@ -156,6 +157,11 @@ void ConvertImage(std::span<const u8> input, const ImageInfo& info, std::span<u8
 void SwizzleImage(Tegra::MemoryManager& gpu_memory, GPUVAddr gpu_addr, const ImageInfo& info,
                   std::span<const BufferImageCopy> copies, std::span<const u8> memory,
                   Common::ScratchBuffer<u8>& tmp_buffer);
+
+/// For an image contiguous in device memory: needs no GPU address space.
+void SwizzleImage(Tegra::MaxwellDeviceMemoryManager& device_memory, DAddr device_addr,
+                  const ImageInfo& info, std::span<const BufferImageCopy> copies,
+                  std::span<const u8> memory, Common::ScratchBuffer<u8>& tmp_buffer);
 
 [[nodiscard]] bool IsBlockLinearSizeCompatible(const ImageInfo& new_info,
                                                const ImageInfo& overlap_info, u32 new_level,
