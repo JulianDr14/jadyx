@@ -32,6 +32,12 @@ std::uint64_t StorageFileStamp(std::string_view path);
 /// never opened directly.
 std::optional<std::string> StoragePathForHostPath(std::wstring_view host_path);
 bool ConsumeStorageReadFailure();
+/// Drops the folders opened this scan, so the next lookups see a replugged or remounted drive.
+void ForgetOpenedFolders();
+/// Watches for USB drives connected while the app runs; idempotent.
+void WatchRemovableStorage();
+/// True once after a drive arrived, for the library to rescan sources that were unavailable.
+bool ConsumeRemovableStorageArrival();
 // Bounded preflight, run on an MTA worker before starting the guest. Reports
 // access/removal errors in the library instead of closing the application.
 std::string CheckExternalGame(std::string_view path);

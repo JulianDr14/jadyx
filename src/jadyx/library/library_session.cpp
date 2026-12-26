@@ -5,6 +5,7 @@
 #include <memory>
 
 #include "jadyx/amiibo/amiibo_store.h"
+#include "jadyx/app/boot_diag.h"
 #include "jadyx/network/nextendo/service.h"
 
 namespace Jadyx {
@@ -100,6 +101,7 @@ LibrarySession::LibrarySession(void* window_abi, unsigned swap_width, unsigned s
     keyboard = window.KeyDown(winrt::auto_revoke, [this](auto&&, KeyEventArgs const& e) { OnKeyDown(e); });
     pointer = window.PointerPressed(winrt::auto_revoke, [this](auto&&, PointerEventArgs const& e) { OnPointerPressed(e); });
     wheel = window.PointerWheelChanged(winrt::auto_revoke, [this](auto&&, PointerEventArgs const& e) { OnWheel(e); });
+    WatchRemovableStorage();
     StartScan();
 }
 
@@ -189,6 +191,11 @@ std::optional<std::string> LibrarySession::Run() {
         HandlePin(on_game);
         SaveControllerChoices(now);
         if (actions & Refresh && !loading && !picker && !validation.valid()) StartScan();
+        // A USB drive connected after a scan that could not open one of the added folders.
+        else if (!loading && !picker && !validation.valid() && ConsumeRemovableStorageArrival() && !scan.error.empty()) {
+            WriteDiag("library: a USB drive arrived after an incomplete scan; rescanning");
+            StartScan();
+        }
         MergeMetadata();
         ScheduleMetadata();
         actions = 0;
