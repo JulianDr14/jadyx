@@ -3,7 +3,10 @@
 #include "jadyx/ui/ui_fonts.h"
 
 #include <filesystem>
+#include <fstream>
+#include <iterator>
 #include <mutex>
+#include <vector>
 
 #include <dwrite_3.h>
 #include <wrl/client.h>
@@ -27,10 +30,22 @@ ComPtr<IDWriteFontCollection> LoadInter(IDWriteFactory* write) {
     }
     ComPtr<IDWriteFontSetBuilder1> builder;
     if (FAILED(factory->CreateFontSetBuilder(&builder))) return {};
+    // The files go to memory first. DirectWrite reads a font file again whenever it lays out a text,
+    // and the console refuses such a read now and then: the text then came out in the system's font,
+    // and its layout and width stayed cached (a name measured in one font and cut in the other).
+    ComPtr<IDWriteInMemoryFontFileLoader> loader;
+    if (FAILED(factory->CreateInMemoryFontFileLoader(&loader)) ||
+        FAILED(factory->RegisterFontFileLoader(loader.Get())))
+        return {};
     for (const wchar_t* name : {L"Inter-Regular.ttf", L"Inter-Medium.ttf", L"Inter-SemiBold.ttf",
                                 L"Inter-Bold.ttf"}) {
+        std::ifstream stream{root / name, std::ios::binary};
+        const std::vector<char> data{std::istreambuf_iterator<char>{stream}, {}};
+        if (data.empty()) return {};
         ComPtr<IDWriteFontFile> file;
-        if (FAILED(factory->CreateFontFileReference((root / name).c_str(), nullptr, &file)) ||
+        // No owner object: the loader keeps a copy of its own.
+        if (FAILED(loader->CreateInMemoryFontFileReference(factory.Get(), data.data(),
+                                                           static_cast<UINT32>(data.size()), nullptr, &file)) ||
             FAILED(builder->AddFontFile(file.Get())))
             return {};
     }

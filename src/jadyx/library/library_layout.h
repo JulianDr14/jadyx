@@ -28,8 +28,8 @@ inline constexpr float Stride = Tile + Gutter; ///< 7 tiles and 6 gutters fill 1
 inline constexpr float RowTop = 474;
 /// One row: the cover, its title and meta line, and the gap to the next.
 inline constexpr float RowHeight = 216;
-/// A section title above a section's first row.
-inline constexpr float HeadingHeight = 42;
+/// A section title above a section's first row, clear of the focused cover (it grows and lifts).
+inline constexpr float HeadingHeight = 52;
 
 // The header's two buttons and the hero's actions (their widths follow their labels: the canvas
 // reports them for the pointer, see Hits).

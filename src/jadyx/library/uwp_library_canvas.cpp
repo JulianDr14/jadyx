@@ -1020,7 +1020,9 @@ private:
         if (view.tab == LibraryTab::Settings) {
             const auto& configuration = view.configuration;
             const bool change = view.system.open || view.graphics.open || view.controller_panel;
-            x += ControlPrompt(Navigation::Play, Tr(change ? T::Change : T::Open), x, y);
+            // A section of the graphics page opens; only the rows inside it change.
+            const bool sections = view.graphics.open && !view.graphics.cursor.section;
+            x += ControlPrompt(Navigation::Play, Tr(change && !sections ? T::Change : T::Open), x, y);
             if (view.graphics.open) x += ControlPrompt(Navigation::Refresh, Tr(T::GraphicsReset), x, y);
             ControlPrompt(Navigation::Back, Tr(configuration.busy ? T::Cancel : T::Back), x, y);
             // The version is on the page's kicker; its notices take the corner.
@@ -1914,8 +1916,8 @@ private:
                 Type(Tr(T::NxRoomsPaused), TypeRole::Body, lx + 24, y + 88, lw - 48, Palette::Warning, 1,
                      TextAlign::Leading, 2);
             } else {
-                Type(Tr(T::OnlineSubtitle), TypeRole::Body, lx + 24, y + 88, lw - 48, Palette::TextSecondary, 1,
-                     TextAlign::Leading, 2);
+                Type(Tr(T::OnlineSubtitle), TypeRole::Label, lx + 24, y + 86, lw - 48, Palette::TextSecondary, 1,
+                     TextAlign::Leading, 3);
             }
             const bool own = !page.fields.nickname.empty();
             field(page.host ? OnlinePage::HostNickname : OnlinePage::Nickname, UiIcon::User, T::OnlineNickname,
@@ -2070,9 +2072,10 @@ private:
             Icon(room.password ? UiIcon::Key : UiIcon::Game, x + 16, y + (h - 22) / 2,
                  focused ? Palette::Text : Palette::TextSecondary, 22);
             const float text_x = x + 54, text_w = right - text_x - 8;
-            std::wstring name = OnlineWiden(room.name);
+            // Hosts pad names with spaces to stand out; here that only breaks the column.
+            std::wstring name = Trimmed(OnlineWiden(room.name));
             Type(name, TypeRole::LabelLarge, text_x, y + 10, text_w, Palette::Text, alpha);
-            std::wstring detail = OnlineWiden(room.game.empty() ? room.description : room.game);
+            std::wstring detail = Trimmed(OnlineWiden(room.game.empty() ? room.description : room.game));
             if (!room.owner.empty()) detail += (detail.empty() ? L"" : L"  ·  ") + OnlineWiden(room.owner);
             if (room.password) detail = std::wstring{Tr(T::OnlineRoomLocked)} + (detail.empty() ? L"" : L"  ·  ") + detail;
             Type(detail, TypeRole::Label, text_x, y + 33, text_w, focused ? Palette::TextHint : Palette::TextSecondary,
@@ -2080,6 +2083,13 @@ private:
             AddHit(x, y, w, h, LibraryHit::OnlineRow, OnlinePage::FixedRows + i);
         }
         ScrollIndicator(rx + rw + 8, top + 12, card_h - 24, online_first, visible, rooms);
+    }
+    /// The text without the blanks at its ends, the invisible kinds included.
+    static std::wstring Trimmed(std::wstring text) {
+        const auto blank = [](wchar_t c) { return std::iswspace(c) || c == L'\u200b' || c == L'\u3164' || c == L'\u2800'; };
+        const auto first = std::find_if_not(text.begin(), text.end(), blank);
+        const auto last = std::find_if_not(text.rbegin(), std::make_reverse_iterator(first), blank).base();
+        return {first, last};
     }
     /// The first card's switch between the two networks the tab shows. The view follows the
     /// switch; a green dot marks the network play actually uses (the Nextendo view's first row).
@@ -2630,7 +2640,8 @@ private:
                 const auto& settings = view.graphics.settings;
                 summary = (settings.frame_gen ? std::wstring{Tr(T::FrameGen)}
                                               : GraphicsRowValue(settings, GraphicsRow::Upscaling)) +
-                          L" · " + GraphicsRowValue(settings, GraphicsRow::Shaders);
+                          L" · " + std::wstring{Tr(T::ShaderBuild)} + L": " +
+                          GraphicsRowValue(settings, GraphicsRow::Shaders);
             } else if (i == HomeControllers) {
                 const auto label = ControllerLabel(view.panel.devices, view.options.controller_id);
                 summary = view.options.controller_id.empty() ? I18n::Format(T::AutomaticValue, {label}) : label;
@@ -3143,10 +3154,16 @@ private:
         Round(56, sections, 1168, G::SectionsHeight, G::SectionsHeight / 2, Palette::Surface);
         Badge(keyboard ? L"Q" : nintendo ? L"L" : L"LB", 80, sections + G::SectionsHeight / 2, Palette::Text);
         Badge(keyboard ? L"E" : nintendo ? L"R" : L"RB", 1200, sections + G::SectionsHeight / 2, Palette::Text);
-        // The bar spans the bumpers' gap, shared by however many options there are.
-        const float tab_width = 1080.0f / static_cast<float>(options.size());
+        // The bar spans the bumpers' gap: each option takes the width of its name, and all share
+        // what is left over (or give up the same part of it when a language needs more).
+        float names = 0;
+        for (const auto option : options) names += MeasureType(Tr(GameOptionTitle(option)), TypeRole::LabelLarge) + 20;
+        const float spare = (1080.0f - names) / static_cast<float>(options.size());
+        float next_left = 100;
         for (std::size_t i = 0; i < options.size(); ++i) {
-            const float left = 100 + static_cast<float>(i) * tab_width;
+            const float left = next_left;
+            const float tab_width = MeasureType(Tr(GameOptionTitle(options[i])), TypeRole::LabelLarge) + 20 + spare;
+            next_left += tab_width;
             const bool active = i == view.page.selected;
             if (active) Round(left, sections + 4, tab_width - 4, 36, 18,
                 (view.page.focus == GameOptionsFocus::Sections) ? Palette::Accent : Palette::RowActive);
