@@ -2,9 +2,13 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "jadyx/library/portal_library.h"
 #include <algorithm>
+#include <array>
 #include <charconv>
+#include <filesystem>
+#include <fstream>
 #include <mutex>
 #include <stdexcept>
+#include <string_view>
 #include <fmt/format.h>
 #include "common/fs/path_util.h"
 #include "common/logging.h"
@@ -46,13 +50,44 @@ std::string ImportSave(const std::filesystem::path& archive, std::uint64_t appli
     return error;
 }
 
+std::filesystem::path ShaderFolder(std::uint64_t application) {
+    return Common::FS::GetEdenPath(Common::FS::EdenPath::ShaderDir) / fmt::format("{:016x}", application);
+}
+
+/// Leaves a shader list of another console where the renderer picks it up at the game's next start
+/// (its "import" folder). Only what the header tells is checked here: the renderer reads the rest.
+std::string ImportShaders(const std::filesystem::path& list, std::uint64_t application) {
+    std::array<char, 12> header{};
+    {
+        std::ifstream file{list, std::ios::binary};
+        // The magic, then this renderer's version: a PC's lists carry another one.
+        if (!file.read(header.data(), header.size()) ||
+            std::string_view{header.data(), header.size()} != std::string_view{"yuzucach\x01\0\0\0", 12})
+            return "shaders_file";
+    }
+    std::error_code ec;
+    const auto folder = ShaderFolder(application) / "import";
+    std::filesystem::create_directories(folder, ec);
+    const auto part = folder / "portal.part";
+    std::filesystem::copy_file(list, part, std::filesystem::copy_options::overwrite_existing, ec);
+    if (!ec) std::filesystem::rename(part, folder / "portal.bin", ec);
+    if (ec) {
+        LOG_WARNING(Frontend, "Portal shaders {:016X}: not loaded: {}", application, ec.message());
+        std::error_code ignored;
+        std::filesystem::remove(part, ignored);
+        return "disk";
+    }
+    LOG_INFO(Frontend, "Portal shaders {:016X}: ready for the next start", application);
+    return {};
+}
+
 } // namespace
 
 std::uint64_t ContentTagApplication(const std::string& tag) {
     const auto colon = tag.find(':');
     const auto kind = tag.substr(0, colon);
     std::uint64_t application{};
-    if (colon == std::string::npos || (kind != "update" && kind != "dlc" && kind != "save") ||
+    if (colon == std::string::npos || (kind != "update" && kind != "dlc" && kind != "save" && kind != "shaders") ||
         std::from_chars(tag.data() + colon + 1, tag.data() + tag.size(), application, 16).ec != std::errc{})
         return 0;
     return application;
@@ -128,6 +163,9 @@ PortalLibrary PortalLibrarySource::View() {
             if (!Find(application)) return "game";
             return ExportSave(application, zip);
         },
+        .shaders_export = [this](std::uint64_t application) -> std::filesystem::path {
+            return Find(application) ? ShaderFolder(application) / "d3d12.bin" : std::filesystem::path{};
+        },
     };
 }
 
@@ -146,6 +184,7 @@ std::string PortalLibrarySource::Install(const std::filesystem::path& package, c
     if (!application) return "file";
     const auto game = Find(application);
     if (!game) return "game";
+    if (tag.starts_with("shaders:")) return ImportShaders(package, application);
     const auto report = [&](std::uint64_t done, std::uint64_t total) {
         Progress(done, total);
         if (progress) progress(done, total);

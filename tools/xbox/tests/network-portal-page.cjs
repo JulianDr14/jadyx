@@ -40,6 +40,8 @@ for(const size of [0,3,55,56,63,64,65,128,131072]){
  console.log('PASS: browser library, update upload with kind/game metadata, two-press content and game deletion (mock HTTP)');
  for(const language of ['es','en','pt-BR'])await saveScenario(language);
  console.log('PASS: browser save tab: structure guide, file checks before upload, console refusals shown with their detail and discarded, save metadata, zip download (mock HTTP)');
+ for(const language of ['es','en','pt-BR'])await shadersScenario(language);
+ console.log('PASS: browser shaders tab: file checks before upload, shaders metadata, refusal discarded, list download (mock HTTP)');
  for(const language of ['es','en','pt-BR']){await amiiboScenario(language);await amiiboScenario(language,true);}
  console.log('PASS: browser amiibo: separate list, add and key panes, search and sort, per-file results, explicit replace, two-press deletion, key upload and removal (mock HTTP)');
  for(const language of ['es','en','pt-BR'])await navigationScenario(language);
@@ -317,6 +319,73 @@ async function saveScenario(language){
  assert.equal(links.length,1);assert.equal(links[0].download,'0100000000010000-save.zip');assert.equal(element('save-error').hidden,true);
  exported={status:404,error:'no_save'};await click(element('save-download'));await delay();
  e=error();assert.ok(e.shown&&e.text&&!e.help);assert.equal(links.length,1);
+}
+async function shadersScenario(language){
+ const elements=new Map(),requests=[],links=[];
+ const make=tag=>{const n={...dom(),tag,value:'',textContent:'',files:[],hidden:false,disabled:false,style:{},dataset:{},children:[],listeners:{},
+  addEventListener:(event,callback)=>{n.listeners[event]=callback;},click(){links.push(n);},
+  append:(...c)=>n.children.push(...c),replaceChildren:(...c)=>{n.children=c;}};return n;};
+ const element=id=>{if(!elements.has(id))elements.set(id,make('#'+id));return elements.get(id);};
+ const click=n=>n.listeners.click();
+ const app='0100000000010000',upload='e'.repeat(32);
+ let poll;
+ let content={},refuse='',exported={status:200,body:'yuzucach'};
+ const response=(status,data={},headers={})=>({status,ok:status>=200&&status<300,json:async()=>JSON.parse(JSON.stringify(data)),
+  blob:async()=>new Blob([data]),headers:{get:k=>headers[k]??null}});
+ const fetch=async(url,request={})=>{
+  if(url==='/api/v1/pair')return response(200,{session:'test-session'});
+  assert.equal(request.headers.Authorization,'Bearer test-session');requests.push((request.method||'GET')+' '+url);
+  if(url==='/api/v1/status')return response(200,{uploads:true,transfer:{busy:exported.busy},library:true,content,install:{done:0,total:0},removal:{serial:0,phase:''}});
+  if(url==='/api/v1/library')return response(200,{revision:1,games:[{id:app,name:'Game',developer:'Dev',version:'1.0.0',removable:true}]});
+  if(url.endsWith('/cover'))return response(404,{error:'cover'});
+  if(url==='/api/v1/library/'+app+'/content')return response(200,{contents:[]});
+  if(url==='/api/v1/library/'+app+'/shaders')return exported.status===200?response(200,exported.body):response(exported.status,{error:exported.error});
+  if(url==='/api/v1/content/uploads'){
+   const metadata=Object.fromEntries(request.headers['Upload-Metadata'].split(',').map(s=>{const [key,b64]=s.split(' ');return[key,Buffer.from(b64,'base64').toString('utf8')];}));
+   assert.equal(metadata.kind,'shaders');assert.equal(metadata.application,app);assert.equal(metadata.filename,'mis shaders.bin');
+   content={id:upload,name:metadata.filename,fingerprint:metadata.fingerprint,tag:'shaders:'+app,length:Number(request.headers['Upload-Length']),offset:0,received:0,phase:'receiving',busy:true,available:true};
+   return response(201,{}, {Location:'/api/v1/content/uploads/'+upload});
+  }
+  if(request.method==='DELETE'&&url==='/api/v1/content/uploads/'+upload){content={};return response(204);}
+  if(request.method==='HEAD')return response(200,{}, {'Upload-Offset':String(content.offset)});
+  if(url.endsWith('/finish')){assert.equal(content.offset,content.length);
+   content=refuse?{...content,phase:'paused',busy:false,error:refuse}:{...content,phase:'complete',busy:false};return response(204);}
+  throw Error('unexpected shaders request '+url);
+ };
+ class XHR{
+  open(method,url){assert.equal(method,'PATCH');assert.equal(url,'/api/v1/content/uploads/'+upload);this.headers={};}
+  setRequestHeader(k,v){this.headers[k]=v;}
+  getResponseHeader(k){return k==='Upload-Offset'?String(content.offset):null;}
+  send(blob){assert.equal(Number(this.headers['Upload-Offset']),content.offset);content.offset+=blob.size;content.received=content.offset;queueMicrotask(()=>{this.status=204;this.onload();});}
+ }
+ const fileOf=(name,bytes)=>{const blob=new Blob([Buffer.from(bytes)]);return{name,size:blob.size,lastModified:1,slice:(a,b)=>blob.slice(a,b)};};
+ const list=fileOf('Mis Shaders.bin',[...Buffer.from('yuzucach'),1,0,0,0,...Array(50).fill(7)]);
+ const context=vm.createContext({document:{getElementById:element,createElement:make,documentElement:{},body:{classList:{toggle(){},add(){},remove(){}},append(){}}},navigator:{language},location:{search:'',hash:''},URLSearchParams,TextEncoder,Uint8Array,Uint32Array,DataView,
+  performance,XMLHttpRequest:XHR,fetch,URL:{createObjectURL:()=>'blob:x',revokeObjectURL(){}},btoa:v=>Buffer.from(v,'binary').toString('base64'),
+  setTimeout:(cb,ms)=>{if(!(ms>=6000))queueMicrotask(cb);return 1;},clearTimeout:()=>{},setInterval:callback=>{poll=callback;return 1;},clearInterval:()=>{}});
+ vm.runInContext(script,context);
+ element('code').value='1234';await element('pair').listeners.submit({preventDefault(){}});
+ await delay();click(element('games').children[0]);await delay();
+ click(element('kind-shaders'));await delay();
+ assert.equal(element('shaders-pane').hidden,false);
+ for(const id of ['save-pane','items','content-zone','content-send','content-where'])assert.equal(element(id).hidden,true,id);
+ for(const id of ['kind-shaders','shaders-intro','shaders-download','shaders-pick','shaders-send','shaders-note'])assert.notEqual(element(id).textContent,'',id);
+ // Checked in the browser: nothing is uploaded.
+ const before=requests.length;
+ for(const file of [null,fileOf('lista.txt',[...Buffer.from('yuzucach')]),fileOf('lista.bin',[1,2,3,4,5,6,7,8])]){
+  element('shaders-file').files=file?[file]:[];await click(element('shaders-send'));assert.notEqual(element('message').textContent,'');
+ }
+ assert.ok(!requests.slice(before).some(r=>r.includes('/content/uploads')),'prechecks never upload');
+ // Refused by the console: said on the page, and the upload is dropped.
+ refuse='shaders_file';element('shaders-file').files=[list];await click(element('shaders-send'));await delay();
+ assert.notEqual(element('message').textContent,'');assert.ok(requests.includes('DELETE /api/v1/content/uploads/'+upload),'refused list discarded');
+ refuse='';element('shaders-file').files=[list];await click(element('shaders-send'));await delay();
+ assert.equal(element('message').textContent,'');assert.notEqual(element('library-note').textContent,'');assert.equal(content.phase,'complete');
+ await click(element('shaders-download'));await delay();
+ assert.equal(links.length,1);assert.equal(links[0].download,'0100000000010000-shaders.bin');
+ exported={status:404,error:'no_shaders'};await click(element('shaders-download'));await delay();
+ assert.notEqual(element('message').textContent,'');assert.equal(links.length,1);
+ click(element('kind-save'));assert.equal(element('shaders-pane').hidden,true);assert.equal(element('save-pane').hidden,false);
 }
 async function amiiboScenario(language,empty=false){
  const elements=new Map(),requests=[];
