@@ -327,11 +327,15 @@ bool ArmDynarmic32::IsInThumbMode() const {
 }
 
 HaltReason ArmDynarmic32::RunThread(Kernel::KThread* thread) {
+    // Another core may have invalidated code this core's page copy still holds; the copy belongs
+    // to this thread, so it is dropped here and not by the core that invalidates.
+    m_cb->last_code_addr = u64(-1);
     m_jit->ClearExclusiveState();
     return TranslateHaltReason(m_jit->Run());
 }
 
 HaltReason ArmDynarmic32::StepThread(Kernel::KThread* thread) {
+    m_cb->last_code_addr = u64(-1);
     m_jit->ClearExclusiveState();
     return TranslateHaltReason(m_jit->Step());
 }

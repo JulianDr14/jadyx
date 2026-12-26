@@ -20,6 +20,7 @@
 #include "common/thread.h"
 #include "video_core/delayed_destruction_ring.h"
 #include "video_core/gpu.h"
+#include "video_core/gpu_thread.h"
 #include "video_core/host1x/host1x.h"
 #include "video_core/host1x/syncpoint_manager.h"
 #include "video_core/rasterizer_download_area.h"
@@ -172,8 +173,10 @@ private:
         }
         CommitAsyncFlushes();
         TFence new_fence = CreateFence(!should_flush);
+        // Released if queueing throws (device lost): the fence thread and its join need it.
+        std::unique_lock guard_lock{guard, std::defer_lock};
         if constexpr (can_async_check) {
-            guard.lock();
+            guard_lock.lock();
         }
         // The guest learns from a syncpoint that the work before it is visible: what the GPU wrote
         // is downloaded and the operations queued with fences have run. When no fence still has
@@ -228,7 +231,7 @@ private:
             rasterizer.FlushCommands();
         }
         if constexpr (can_async_check) {
-            guard.unlock();
+            guard_lock.unlock();
             cv.notify_all();
         }
         rasterizer.InvalidateGPUCache();
@@ -278,6 +281,20 @@ private:
 
         TFence current_fence;
         std::deque<std::function<void()>> current_operations;
+        // Once the device is lost nothing the GPU owes arrives: the error is reported (the GPU
+        // thread's recovery takes the game down) and the operations still run without waiting, so
+        // no thread is left asleep on one of them.
+        bool failed = false;
+        const auto guarded = [&failed](auto&& step) {
+            try {
+                step();
+            } catch (const std::exception& e) {
+                if (!failed && !VideoCommon::GPUThread::ReportException(e.what())) {
+                    throw;
+                }
+                failed = true;
+            }
+        };
         while (!stop_token.stop_requested()) {
             {
                 std::unique_lock lock(guard);
@@ -296,14 +313,14 @@ private:
             {
                 const VideoCore::FrameTrace::ScopedSpan span{
                     VideoCore::FrameTrace::Event::FenceWaitLong, trace_fence};
-                if (!current_fence->IsStubbed()) {
-                    WaitFence(current_fence);
+                if (!failed && !current_fence->IsStubbed()) {
+                    guarded([&] { WaitFence(current_fence); });
                 }
             }
-            {
+            if (!failed) {
                 const VideoCore::FrameTrace::ScopedSpan span{
                     VideoCore::FrameTrace::Event::FenceFlushLong, trace_fence};
-                PopAsyncFlushes(trace_fence);
+                guarded([&] { PopAsyncFlushes(trace_fence); });
             }
             VideoCore::FrameTrace::Mark(VideoCore::FrameTrace::Event::FenceCallbacksBegin,
                                        trace_fence, current_operations.size());
@@ -311,7 +328,7 @@ private:
                 const VideoCore::FrameTrace::ScopedSpan span{
                     VideoCore::FrameTrace::Event::FenceCallbacksLong, trace_fence};
                 for (auto& operation : current_operations) {
-                    operation();
+                    guarded(operation);
                 }
             }
             if (!current_operations.empty()) {

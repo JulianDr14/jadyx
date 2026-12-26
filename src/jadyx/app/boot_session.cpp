@@ -196,6 +196,9 @@ private:
     // Set only after a failed Load has returned from Core's own synchronous cleanup.
     // Other early Load failures still require the frontend to tear down the kernel.
     bool load_already_shutdown = false;
+    // Set before system.Load, which brings the kernel up. A session that ends earlier (no Mii
+    // editor in the NAND, blocked content) has no kernel to pause or tear down.
+    bool load_started = false;
     // Shown while Pulse saves or resumes a session (pulse_screen.h); it draws through the GPU
     // thread, so it goes before anything is torn down.
     std::optional<PulseScreen> pulse_screen;
@@ -250,6 +253,8 @@ void GameSession::Shutdown() {
     Mods::ModLog::Detach();
     if (load_already_shutdown) {
         WriteDiag("shutdown: failed Load already cleaned up Core; skipping Pause and second shutdown");
+    } else if (!load_started) {
+        WriteDiag("shutdown: ended before Load; no kernel to pause or tear down");
     } else {
         if (g_gpu_command_failed.load(std::memory_order_acquire)) {
             // A discarded GPU batch may never signal a guest syncpoint. Release CPU owners
@@ -422,6 +427,7 @@ std::optional<int> GameSession::LoadGuest() {
             PulseSessions::Resume(system, *pulse_identity, [&](const Kernel::ProcessLayoutPin& pin) {
                 system.Kernel().PinNextProcessLayout(pin);
                 loaded = true;
+                load_started = true;
                 load_result = system.Load(emu_window, nro_path, load_parameters);
                 load_already_shutdown = load_result != Core::SystemResultStatus::Success &&
                                         system.IsShuttingDown();
@@ -454,6 +460,7 @@ std::optional<int> GameSession::LoadGuest() {
         }
     }
     if (!resumed) {
+        load_started = true;
         load_result = system.Load(emu_window, nro_path, load_parameters);
         load_already_shutdown = load_result != Core::SystemResultStatus::Success &&
                                 system.IsShuttingDown();
