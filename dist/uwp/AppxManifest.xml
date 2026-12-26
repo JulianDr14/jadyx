@@ -67,6 +67,23 @@
         <uap:Extension Category="windows.protocol">
           <uap:Protocol Name="jadyx" />
         </uap:Extension>
+        <!-- removableStorage only reaches the file types an app declares here. Lets a USB games or
+             content folder be reopened by the path it was added from when its saved grant fails
+             (src/jadyx/storage/uwp_rom_storage.cpp OpenSource). -->
+        <uap:Extension Category="windows.fileTypeAssociation">
+          <uap:FileTypeAssociation Name="switchcontent">
+            <uap:DisplayName>Jadyx game content</uap:DisplayName>
+            <uap:SupportedFileTypes>
+              <uap:FileType>.nsp</uap:FileType>
+              <uap:FileType>.xci</uap:FileType>
+              <uap:FileType>.nca</uap:FileType>
+              <uap:FileType>.nsz</uap:FileType>
+              <uap:FileType>.xcz</uap:FileType>
+              <uap:FileType>.nro</uap:FileType>
+              <uap:FileType>.nso</uap:FileType>
+            </uap:SupportedFileTypes>
+          </uap:FileTypeAssociation>
+        </uap:Extension>
       </Extensions>
     </Application>
   </Applications>
@@ -84,6 +101,8 @@
     <Capability Name="privateNetworkClientServer" />
     <!-- Native self-update of the installed Jadyx package in Xbox Developer Mode. -->
     <rescap:Capability Name="packageManagement" />
+    <!-- Reopen added USB folders by path when their saved grant fails (see the file types above). -->
+    <uap:Capability Name="removableStorage" />
     <!-- PC Nintendo Pro USB transport; joystick usage is allowed by UWP HID. -->
     <DeviceCapability Name="humanInterfaceDevice" />
   </Capabilities>

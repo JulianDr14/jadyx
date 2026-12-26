@@ -162,7 +162,8 @@ std::optional<CheatDbTitle> ParseCheatDbTitle(std::string_view json, std::string
                 if (!reader.String(value)) return false;
                 while (!value.empty() && std::isspace(static_cast<unsigned char>(value.back())))
                     value.pop_back();
-                if (!value.empty() && std::find(title.credits.begin(), title.credits.end(), value) ==
+                // Some entries name a cheat ("[01# Moonjump (press B)]") where the author goes.
+                if (!value.empty() && value.front() != '[' && std::find(title.credits.begin(), title.credits.end(), value) ==
                                           title.credits.end())
                     title.credits.push_back(value);
                 return true;

@@ -174,7 +174,7 @@ void DrawTabs(UiPainter& paint, const ModsView& view, float x, float y) {
         auto summary = I18n::Plural(Text::ModsActiveOne, Text::ModsActiveOther, ActiveCount(mods));
         const auto conflicts = ConflictCount(mods);
         if (conflicts) summary += Dot + I18n::Plural(Text::ModsConflictsOne, Text::ModsConflictsOther, conflicts);
-        paint.Type(summary, TypeRole::Label, x + L::Width - L::Margin - 360, y + 7,
+        paint.Type(summary, TypeRole::Label, x + L::Width - L::Margin - 376, y + 7,
                    360, conflicts ? Palette::Warning : Palette::TextHint, 1, TextAlign::Trailing);
     }
     if (!downloads.empty() && view.page.tab != ModsTab::Explore) {
