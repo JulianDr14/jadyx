@@ -375,7 +375,8 @@ void RunBootWorker(const Jadyx::BootSurface& surface, const std::optional<std::s
     // save: resumed later, it would write the game's old state over it.
     const auto kept_before = library_game ? Jadyx::PulseSessions::Find(*library_game) : std::nullopt;
     const auto save_before =
-        kept_before ? Jadyx::SaveBackup::SaveFingerprint(library_program_id) : std::nullopt;
+        kept_before ? Jadyx::SaveBackup::SaveFingerprints(library_program_id)
+                    : decltype(Jadyx::SaveBackup::SaveFingerprints(library_program_id)){};
     try {
         WriteDiag("calling RunHeadlessBoot");
         int rc = Jadyx::RunHeadlessBoot(nro_path, surface, config);
@@ -398,7 +399,7 @@ void RunBootWorker(const Jadyx::BootSurface& surface, const std::optional<std::s
     if (kept_before) {
         const auto kept_after = Jadyx::PulseSessions::Find(*library_game);
         if (kept_after && kept_after->saved == kept_before->saved &&
-            Jadyx::SaveBackup::SaveFingerprint(library_program_id) != save_before) {
+            Jadyx::SaveBackup::SaveFingerprints(library_program_id) != save_before) {
             Jadyx::PulseSessions::Discard(*library_game);
             WriteDiag("pulse: discarded a kept session older than the save");
         }
