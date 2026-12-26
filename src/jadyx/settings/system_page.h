@@ -26,6 +26,7 @@ enum class EditorPurpose : std::uint8_t {
     UserName, OnlineNickname, OnlineAddress, OnlinePort, OnlinePassword, RoomPassword,
     HostName, HostSlots, HostPort, HostPassword, ChatMessage,
     DsuAddress,   ///< Settings > Controller > DSU controllers: a server's IP.
+    NetworkFolder, NetworkFolderUser, NetworkFolderPassword, ///< File manager > Add a network folder.
     NextendoServer, NextendoNat, ///< Online > Nextendo: the game and NAT servers' IPs.
 };
 

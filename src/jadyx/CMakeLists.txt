@@ -73,6 +73,11 @@ add_executable(jadyx WIN32
     library/library_layout.h
     library/uwp_library_metadata.cpp
     library/uwp_library_metadata.h
+    storage/network_backend.h
+    storage/network_http.cpp
+    storage/network_smb.cpp
+    storage/network_source.cpp
+    storage/network_source.h
     storage/uwp_rom_storage.cpp
     storage/uwp_rom_storage.h
     storage/uwp_file_manager.cpp
@@ -287,7 +292,7 @@ endif()
 # dynarmic the JIT's committed code size for the diag's memory split.
 target_link_libraries(jadyx PRIVATE common core network video_core audio_core frontend_common hid_core
                                         input_common SDL3::SDL3 dynarmic::dynarmic LibArchive::Read
-                                        OpenSSL::Crypto zstd::zstd)
+                                        OpenSSL::Crypto zstd::zstd smb2)
 
 # WinRT (CoreApplication, IFrameworkView, ApplicationData) comes from the Store umbrella import lib.
 target_link_libraries(jadyx PRIVATE WindowsApp.lib)
