@@ -238,6 +238,19 @@ void SerializePipeline(const Key& key, const Envs& envs, const std::filesystem::
     SerializePipeline(std::span(reinterpret_cast<const char*>(&key), sizeof(key)), std::span(envs.data(), envs.size()), filename, cache_version);
 }
 
+struct PipelineImport {
+    size_t found{}; ///< Whole entries in the imported file.
+    size_t added{}; ///< The ones the cache did not have.
+};
+
+/// Adds the pipelines of another cache file of the same version (the player's own, from another
+/// console or a backup) that `target` lacks. Nothing when `source` is not one, or on a disk error;
+/// `target` then keeps what it had.
+std::optional<PipelineImport> ImportPipelines(const std::filesystem::path& source,
+                                              const std::filesystem::path& target,
+                                              u32 cache_version, size_t graphics_key_size,
+                                              size_t compute_key_size);
+
 void LoadPipelines(std::stop_token stop_loading, const std::filesystem::path& filename, u32 expected_cache_version,
     Common::UniqueFunction<void, std::ifstream&, FileEnvironment> load_compute,
     Common::UniqueFunction<void, std::ifstream&, std::vector<FileEnvironment>> load_graphics);

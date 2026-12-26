@@ -10,6 +10,8 @@
 #include <fstream>
 #include <memory>
 #include <optional>
+#include <string>
+#include <system_error>
 #include <utility>
 
 #include "common/assert.h"
@@ -568,6 +570,16 @@ void FileEnvironment::Deserialize(std::ifstream& file) {
         .read(reinterpret_cast<char*>(&read_highest), sizeof(read_highest))
         .read(reinterpret_cast<char*>(&viewport_transform_state), sizeof(viewport_transform_state))
         .read(reinterpret_cast<char*>(&stage), sizeof(stage));
+    // A damaged entry: fails the stream (the callers take it from there) instead of asking for
+    // whatever memory these say.
+    constexpr u64 MAX_CODE_SIZE = 16ULL << 20;
+    constexpr u64 MAX_ENTRIES = 1ULL << 20;
+    if (code_size > MAX_CODE_SIZE || num_texture_types > MAX_ENTRIES ||
+        num_texture_pixel_formats > MAX_ENTRIES || num_cbuf_values > MAX_ENTRIES ||
+        num_cbuf_replacement_values > MAX_ENTRIES) {
+        file.setstate(std::ios::failbit);
+        return;
+    }
     code.resize(Common::DivCeil(code_size, sizeof(u64)));
     file.read(reinterpret_cast<char*>(code.data()), code_size);
     for (size_t i = 0; i < num_texture_types; ++i) {
@@ -686,92 +698,235 @@ std::optional<Shader::ReplaceConstant> FileEnvironment::GetReplaceConstBuffer(u3
     return it->second;
 }
 
+namespace {
+/// Keeps the first `size` bytes of a pipeline cache whose tail is damaged: the app closed or the
+/// disk filled while an entry was being written. The entries before it are whole.
+void CutPipelineCache(const std::filesystem::path& filename, u64 size) {
+    std::error_code ec;
+    std::filesystem::resize_file(filename, size, ec);
+    if (ec) {
+        LOG_ERROR(Common_Filesystem, "Failed to repair pipeline cache file {}: {}",
+                  Common::FS::PathToUTF8String(filename), ec.message());
+    } else {
+        LOG_WARNING(Common_Filesystem, "Pipeline cache file {} cut to its {} good bytes",
+                    Common::FS::PathToUTF8String(filename), size);
+    }
+}
+
+constexpr u64 CACHE_HEADER_SIZE = MAGIC_NUMBER.size() + sizeof(u32);
+
+/// The number of stages of the next entry; a damaged one fails the stream.
+u32 ReadStageCount(std::ifstream& file) {
+    u32 num_envs{};
+    file.read(reinterpret_cast<char*>(&num_envs), sizeof(num_envs));
+    if (num_envs == 0 || num_envs > Tegra::Engines::Maxwell3D::Regs::MaxShaderProgram) {
+        file.setstate(std::ios::failbit);
+    }
+    return num_envs;
+}
+
+/// Calls visit(key bytes, entry offset, entry size) for each whole entry. Returns where the last
+/// whole one ends, or nothing when the file is not a pipeline cache of this version.
+template <typename Visit>
+std::optional<u64> VisitPipelines(const std::filesystem::path& filename, u32 version,
+                                  size_t graphics_key_size, size_t compute_key_size,
+                                  Visit&& visit) {
+    std::ifstream file(filename, std::ios::binary | std::ios::ate);
+    if (!file.is_open()) {
+        return std::nullopt;
+    }
+    const u64 end = static_cast<u64>(file.tellg());
+    file.seekg(0, std::ios::beg);
+    std::array<char, 8> magic{};
+    u32 file_version{};
+    file.read(magic.data(), magic.size())
+        .read(reinterpret_cast<char*>(&file_version), sizeof(file_version));
+    if (!file || magic != MAGIC_NUMBER || file_version != version) {
+        return std::nullopt;
+    }
+    u64 good = CACHE_HEADER_SIZE;
+    try {
+        file.exceptions(std::ifstream::failbit);
+        while (good < end) {
+            std::vector<FileEnvironment> envs(ReadStageCount(file));
+            for (FileEnvironment& env : envs) {
+                env.Deserialize(file);
+            }
+            std::string key(envs.front().ShaderStage() == Shader::Stage::Compute
+                                ? compute_key_size
+                                : graphics_key_size,
+                            '\0');
+            file.read(key.data(), static_cast<std::streamsize>(key.size()));
+            const u64 next = static_cast<u64>(file.tellg());
+            visit(std::move(key), good, next - good);
+            good = next;
+        }
+    } catch (const std::ios_base::failure&) {
+        // The rest is damaged; what came before is good.
+    }
+    return good;
+}
+} // Anonymous namespace
+
 void SerializePipeline(std::span<const char> key, std::span<const GenericEnvironment* const> envs,
-                       const std::filesystem::path& filename, u32 cache_version) try {
+                       const std::filesystem::path& filename, u32 cache_version) {
     std::ofstream file(filename, std::ios::binary | std::ios::ate | std::ios::app);
-    file.exceptions(std::ifstream::failbit);
     if (!file.is_open()) {
         LOG_ERROR(Common_Filesystem, "Failed to open pipeline cache file {}",
                   Common::FS::PathToUTF8String(filename));
         return;
     }
-    if (file.tellp() == 0) {
-        // Write header
-        file.write(MAGIC_NUMBER.data(), MAGIC_NUMBER.size())
-            .write(reinterpret_cast<const char*>(&cache_version), sizeof(cache_version));
-    }
-    if (!std::ranges::all_of(envs, &GenericEnvironment::CanBeSerialized)) {
+    const std::streamoff start = file.tellp();
+    if (start < 0) {
         return;
     }
-    const u32 num_envs{static_cast<u32>(envs.size())};
-    file.write(reinterpret_cast<const char*>(&num_envs), sizeof(num_envs));
-    for (const GenericEnvironment* const env : envs) {
-        env->Serialize(file);
+    try {
+        file.exceptions(std::ofstream::failbit | std::ofstream::badbit);
+        if (start == 0) {
+            // Write header
+            file.write(MAGIC_NUMBER.data(), MAGIC_NUMBER.size())
+                .write(reinterpret_cast<const char*>(&cache_version), sizeof(cache_version));
+        }
+        if (!std::ranges::all_of(envs, &GenericEnvironment::CanBeSerialized)) {
+            return;
+        }
+        const u32 num_envs{static_cast<u32>(envs.size())};
+        file.write(reinterpret_cast<const char*>(&num_envs), sizeof(num_envs));
+        for (const GenericEnvironment* const env : envs) {
+            env->Serialize(file);
+        }
+        file.write(key.data(), key.size_bytes());
+        file.flush();
+    } catch (const std::ios_base::failure& e) {
+        // Only this entry is lost, not the player's whole cache.
+        LOG_ERROR(Common_Filesystem, "{}", e.what());
+        file.exceptions(std::ofstream::goodbit);
+        file.close();
+        CutPipelineCache(filename, static_cast<u64>(start));
     }
-    file.write(key.data(), key.size_bytes());
+}
 
-} catch (const std::ios_base::failure& e) {
-    LOG_ERROR(Common_Filesystem, "{}", e.what());
-    if (!Common::FS::RemoveFile(filename)) {
-        LOG_ERROR(Common_Filesystem, "Failed to delete pipeline cache file {}",
-                  Common::FS::PathToUTF8String(filename));
+std::optional<PipelineImport> ImportPipelines(const std::filesystem::path& source,
+                                              const std::filesystem::path& target,
+                                              u32 cache_version, size_t graphics_key_size,
+                                              size_t compute_key_size) {
+    std::unordered_set<std::string> known;
+    std::error_code ec;
+    if (std::filesystem::file_size(target, ec) > 0 && !ec) {
+        const auto good =
+            VisitPipelines(target, cache_version, graphics_key_size, compute_key_size,
+                           [&](std::string key, u64, u64) { known.insert(std::move(key)); });
+        if (!good) {
+            return std::nullopt; // of another version: LoadPipelines deals with it
+        }
+        if (*good < std::filesystem::file_size(target, ec) && !ec) {
+            CutPipelineCache(target, *good);
+        }
     }
+    PipelineImport result;
+    std::vector<std::pair<u64, u64>> entries;
+    const auto good = VisitPipelines(source, cache_version, graphics_key_size, compute_key_size,
+                                     [&](std::string key, u64 offset, u64 size) {
+                                         ++result.found;
+                                         if (known.insert(std::move(key)).second) {
+                                             entries.emplace_back(offset, size);
+                                         }
+                                     });
+    if (!good) {
+        return std::nullopt;
+    }
+    std::ifstream in(source, std::ios::binary);
+    std::ofstream out(target, std::ios::binary | std::ios::ate | std::ios::app);
+    if (!in.is_open() || !out.is_open()) {
+        return std::nullopt;
+    }
+    const std::streamoff start = out.tellp();
+    if (start < 0) {
+        return std::nullopt;
+    }
+    if (start == 0) {
+        out.write(MAGIC_NUMBER.data(), MAGIC_NUMBER.size())
+            .write(reinterpret_cast<const char*>(&cache_version), sizeof(cache_version));
+    }
+    std::vector<char> bytes;
+    for (const auto& [offset, size] : entries) {
+        bytes.resize(static_cast<size_t>(size));
+        in.seekg(static_cast<std::streamoff>(offset));
+        in.read(bytes.data(), static_cast<std::streamsize>(size));
+        out.write(bytes.data(), static_cast<std::streamsize>(size));
+        if (!in || !out) {
+            break;
+        }
+        ++result.added;
+    }
+    out.flush();
+    if (!in || !out) {
+        out.close();
+        CutPipelineCache(target, static_cast<u64>(start));
+        return std::nullopt;
+    }
+    return result;
 }
 
 void LoadPipelines(
     std::stop_token stop_loading, const std::filesystem::path& filename, u32 expected_cache_version,
     Common::UniqueFunction<void, std::ifstream&, FileEnvironment> load_compute,
-    Common::UniqueFunction<void, std::ifstream&, std::vector<FileEnvironment>> load_graphics) try {
-    std::ifstream file(filename, std::ios::binary | std::ios::ate);
-    if (!file.is_open()) {
-        return;
-    }
-    file.exceptions(std::ifstream::failbit);
-    const auto end{file.tellg()};
-    file.seekg(0, std::ios::beg);
-
-    std::array<char, 8> magic_number;
-    u32 cache_version;
-    file.read(magic_number.data(), magic_number.size())
-        .read(reinterpret_cast<char*>(&cache_version), sizeof(cache_version));
-    if (magic_number != MAGIC_NUMBER || cache_version != expected_cache_version) {
-        file.close();
-        if (Common::FS::RemoveFile(filename)) {
-            if (magic_number != MAGIC_NUMBER) {
-                LOG_ERROR(Common_Filesystem, "Invalid pipeline cache file");
-            }
-            if (cache_version != expected_cache_version) {
-                LOG_INFO(Common_Filesystem, "Deleting old pipeline cache");
-            }
-        } else {
-            LOG_ERROR(Common_Filesystem,
-                      "Invalid pipeline cache file and failed to delete it in \"{}\"",
-                      Common::FS::PathToUTF8String(filename));
-        }
-        return;
-    }
-    while (file.tellg() != end) {
-        if (stop_loading.stop_requested()) {
+    Common::UniqueFunction<void, std::ifstream&, std::vector<FileEnvironment>> load_graphics) {
+    u64 good{};
+    try {
+        std::ifstream file(filename, std::ios::binary | std::ios::ate);
+        if (!file.is_open()) {
             return;
         }
-        u32 num_envs{};
-        file.read(reinterpret_cast<char*>(&num_envs), sizeof(num_envs));
-        std::vector<FileEnvironment> envs(num_envs);
-        for (FileEnvironment& env : envs) {
-            env.Deserialize(file);
-        }
-        if (envs.front().ShaderStage() == Shader::Stage::Compute) {
-            load_compute(file, std::move(envs.front()));
-        } else {
-            load_graphics(file, std::move(envs));
-        }
-    }
+        file.exceptions(std::ifstream::failbit);
+        const auto end{file.tellg()};
+        file.seekg(0, std::ios::beg);
 
-} catch (const std::ios_base::failure& e) {
-    LOG_ERROR(Common_Filesystem, "{}", e.what());
-    if (!Common::FS::RemoveFile(filename)) {
-        LOG_ERROR(Common_Filesystem, "Failed to delete pipeline cache file {}",
-                  Common::FS::PathToUTF8String(filename));
+        std::array<char, 8> magic_number;
+        u32 cache_version;
+        file.read(magic_number.data(), magic_number.size())
+            .read(reinterpret_cast<char*>(&cache_version), sizeof(cache_version));
+        if (magic_number != MAGIC_NUMBER || cache_version != expected_cache_version) {
+            file.close();
+            if (Common::FS::RemoveFile(filename)) {
+                if (magic_number != MAGIC_NUMBER) {
+                    LOG_ERROR(Common_Filesystem, "Invalid pipeline cache file");
+                }
+                if (cache_version != expected_cache_version) {
+                    LOG_INFO(Common_Filesystem, "Deleting old pipeline cache");
+                }
+            } else {
+                LOG_ERROR(Common_Filesystem,
+                          "Invalid pipeline cache file and failed to delete it in \"{}\"",
+                          Common::FS::PathToUTF8String(filename));
+            }
+            return;
+        }
+        while (file.tellg() != end) {
+            if (stop_loading.stop_requested()) {
+                return;
+            }
+            good = static_cast<u64>(file.tellg());
+            std::vector<FileEnvironment> envs(ReadStageCount(file));
+            for (FileEnvironment& env : envs) {
+                env.Deserialize(file);
+            }
+            if (envs.front().ShaderStage() == Shader::Stage::Compute) {
+                load_compute(file, std::move(envs.front()));
+            } else {
+                load_graphics(file, std::move(envs));
+            }
+        }
+    } catch (const std::ios_base::failure& e) {
+        // The app closed while the last entry was being written: the ones before it stay. Deleting
+        // the file threw away every shader the player had built.
+        LOG_ERROR(Common_Filesystem, "{}", e.what());
+        if (good >= CACHE_HEADER_SIZE) {
+            CutPipelineCache(filename, good);
+        } else if (!Common::FS::RemoveFile(filename)) {
+            LOG_ERROR(Common_Filesystem, "Failed to delete pipeline cache file {}",
+                      Common::FS::PathToUTF8String(filename));
+        }
     }
 }
 
