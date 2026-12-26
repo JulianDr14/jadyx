@@ -179,6 +179,8 @@ void RasterizerD3D12::BindDrawState(const GraphicsPipeline& pipeline,
 
     if (!command_state.valid || state_tracker.TouchViewports()) {
         command_state.viewport = UpdateViewports(cmd);
+        // Lower-left scissors depend on the surface clip too, as in Vulkan.
+        maxwell3d->dirty.flags[Vulkan::Dirty::Scissors] = true;
     }
     if (!command_state.valid || state_tracker.TouchScissors()) {
         UpdateScissors(cmd);
@@ -533,6 +535,25 @@ RasterizerD3D12::ViewportState RasterizerD3D12::ComputeViewports(
     std::array<D3D12_VIEWPORT, Maxwell::NumViewports>& viewports) const {
     const auto& regs = maxwell3d->regs;
     ViewportState state{};
+    if (!regs.viewport_scale_offset_enabled) {
+        // The game gives window coordinates and the shader maps them over the surface clip
+        // (vk_rasterizer.cpp UpdateViewportsState): viewport_transform does not apply.
+        const D3D12_VIEWPORT viewport{
+            .TopLeftX = static_cast<float>(regs.surface_clip.x),
+            .TopLeftY = static_cast<float>(regs.surface_clip.y),
+            .Width = std::max(1.0f, static_cast<float>(regs.surface_clip.width)),
+            .Height = std::max(1.0f, static_cast<float>(regs.surface_clip.height)),
+            .MinDepth = 0.0f,
+            .MaxDepth = 1.0f,
+        };
+        viewports.fill(viewport);
+        if (regs.window_origin.mode == Maxwell::WindowOrigin::Mode::UpperLeft) {
+            state.yz_flip_mask = (1u << Maxwell::NumViewports) - 1;
+        }
+        state.width = viewport.Width;
+        state.height = viewport.Height;
+        return state;
+    }
     for (size_t index = 0; index < viewports.size(); ++index) {
         // Vulkan's viewport (vk_rasterizer.cpp GetViewportState), then D3D12's: a Vulkan viewport
         // of positive height maps NDC y = -1 to its top, a D3D12 one to its bottom, so those get
@@ -590,6 +611,17 @@ RasterizerD3D12::ViewportState RasterizerD3D12::ComputeViewports(
 
 void RasterizerD3D12::UpdateScissors(CommandStream* cmd) {
     std::array<D3D12_RECT, Maxwell::NumViewports> scissors{};
+    if (const auto& regs = maxwell3d->regs; !regs.viewport_scale_offset_enabled) {
+        const LONG width = std::max<LONG>(1, static_cast<LONG>(regs.surface_clip.width));
+        const LONG height = std::max<LONG>(1, static_cast<LONG>(regs.surface_clip.height));
+        const LONG x = static_cast<LONG>(regs.surface_clip.x);
+        const LONG y = regs.window_origin.mode == Maxwell::WindowOrigin::Mode::UpperLeft
+                           ? static_cast<LONG>(regs.surface_clip.y)
+                           : 0;
+        scissors.fill({x, y, x + width, y + height});
+        cmd->RSSetScissorRects(static_cast<UINT>(scissors.size()), scissors.data());
+        return;
+    }
     for (size_t index = 0; index < scissors.size(); ++index) {
         scissors[index] = ScissorRect(index);
     }
