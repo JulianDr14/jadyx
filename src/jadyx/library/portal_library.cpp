@@ -13,6 +13,7 @@
 #include "jadyx/content/content_service.h"
 #include "jadyx/library/save_backup.h"
 #include "jadyx/library/save_transfer.h"
+#include "jadyx/pulse/pulse_sessions.h"
 #include "jadyx/storage/storage_path.h"
 #include "jadyx/storage/utf8.h"
 
@@ -150,7 +151,16 @@ std::string PortalLibrarySource::Install(const std::filesystem::path& package, c
         Progress(done, total);
         if (progress) progress(done, total);
     };
-    if (tag.starts_with("save:")) return ImportSave(package, application, stop, report);
+    if (tag.starts_with("save:")) {
+        const auto error = ImportSave(package, application, stop, report);
+        // A kept session holds the game as it was with the old save: resumed, it would write that
+        // state over the save just loaded.
+        if (error.empty()) {
+            for (const auto& path : game->files.launch_paths) PulseSessions::Discard(path);
+            PulseSessions::Discard(game->launch_path);
+        }
+        return error;
+    }
     return Content::ImportUploadedContent(package, tag.starts_with("update:") ? Content::Kind::Update : Content::Kind::Dlc,
         application, game->launch_path, developer, stop, report);
 }
