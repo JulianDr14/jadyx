@@ -21,7 +21,8 @@ int main() {
     check(negotiate({L"es-CO"}) == L"es");
     check(negotiate({L"es-419"}) == L"es");
     check(negotiate({L"ES_mx"}) == L"es");
-    check(negotiate({L"fr-FR", L"es-ES", L"en-US"}) == L"es");
+    check(negotiate({L"it-IT", L"es-ES", L"en-US"}) == L"es");
+    check(negotiate({L"fr-CA", L"en-US"}) == L"fr");
     check(negotiate({L"pt-BR"}) == L"pt-BR");
     check(negotiate({L"pt"}) == L"pt-BR");
     check(negotiate({L"pt-PT", L"es-ES"}) == L"pt-BR"); // Another variant beats the next preference.
@@ -59,6 +60,11 @@ int main() {
     check(Plural(Text::GamesCountOne, Text::GamesCountOther, 0) == L"0 jogo");
     check(Plural(Text::GamesCountOne, Text::GamesCountOther, 1) == L"1 jogo");
     check(Plural(Text::GamesCountOne, Text::GamesCountOther, 2) == L"2 jogos");
+    // French counts the same way.
+    SetUiLanguage(*FindUiLanguage(L"fr"));
+    check(Tr(Text::Play) == L"Jouer");
+    check(Plural(Text::GamesCountOne, Text::GamesCountOther, 0) == L"0 jeu");
+    check(Plural(Text::GamesCountOne, Text::GamesCountOther, 2) == L"2 jeux");
 
     // A language with a "few" form uses its extra text, and Other where it has none.
     static constexpr PluralEntry few[]{{Text::GamesCountOther, PluralForm::Few, L"{0} gry"}};
