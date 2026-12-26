@@ -82,7 +82,7 @@ contains additional reports and retests.
 | App memory | A memory coordinator that shares the free memory between Permafrost, the textures and the JIT; a memory guard that shrinks the caches as the 5120 MiB limit nears; a ledger of who owns each MiB | See [The memory guard](#the-memory-guard) and [The memory wall](#the-memory-wall) |
 | Textures | ASTC decoded on the GPU into BC3, BC1 when the texture has no alpha, or BC4 when it is an alpha mask over white or black; arrays included | `astc=bc3` keeps the CPU path, `astc_opaque=bc3` keeps every ASTC texture as BC3, `astc_arrays=rgba` keeps arrays in RGBA8, `astc_mip0=drop` leaves out the top level of big mipmapped ASTC textures (a quarter of their memory, half the detail) |
 | Audio | XAudio2 2.9 | Same path on PC and Series |
-| Front end | Home, Library and Settings tabs; library with cover art cached on disk, filters, play time and pinned games; full-screen in-game menu (View + Menu held) with screenshots and graphics options | English, Spanish and Brazilian Portuguese interface; games, keys, firmware, updates, DLC and saves sent from a PC or phone with the [Jadyx Portal](#jadyx-portal), or imported from a folder, ZIP or USB drive. See [The front end](#the-front-end) |
+| Front end | Home, Library and Settings tabs; library with cover art cached on disk, filters, play time and pinned games; full-screen in-game menu (View + Menu held) with screenshots and graphics options | English, Spanish, Brazilian Portuguese and French interface; games, keys, firmware, updates, DLC and saves sent from a PC or phone with the [Jadyx Portal](#jadyx-portal), or imported from a folder, ZIP or USB drive. See [The front end](#the-front-end) |
 | Game options | Mods, Cheats, Updates, DLC, Graphics and Pulse for each game, opened from the library | Cheats and part of the graphics options also change from the in-game menu, while playing. See [Game options](#game-options) |
 | Mods | Installed in priority order; browsed and downloaded from GameBanana or the CNX index, or installed from archives on disk | `.zip`, `.7z` and `.rar`; an archive with several variants lets you pick. See [Mods](#mods) |
 | Cheats | Atmosphere cheats from the game's files and the online nx-cheats-db, turned on before playing or while playing | See [Cheats](#cheats) |
@@ -518,14 +518,14 @@ one catalog in `src/jadyx/i18n/locales/`. Catalogs are built at compile time: a 
 empty translation stops the build, so a half-translated screen cannot ship. Placeholders are
 positional (`{0}`), plurals follow the language's CLDR rule, and the interface language is picked
 from Windows' preferred languages with BCP 47 fallback (`es-CO` → `es` → English). English,
-Spanish and Brazilian Portuguese are complete; adding a language is one catalog file and one line in `locales/registry.cpp`
+Spanish, Brazilian Portuguese and French are complete; adding a language is one catalog file and one line in `locales/registry.cpp`
 (steps in [the front end notes](docs/xbox/xbox_frontend.md)).
 
 **Settings > System.** Each choice is either explicit or **Automatic**, which follows the console
 (or PC) language and home region:
 - *User name*: written to the active profile before the game loads, so games show it. Up to 10
   characters, as on the Switch.
-- *Emulator language*: English, Spanish or Brazilian Portuguese.
+- *Emulator language*: English, Spanish, Brazilian Portuguese or French.
 - *Game language*: the 18 Switch languages. Automatic picks the variant from the region (Spain's
   Spanish in Spain, Latin American Spanish elsewhere; American or British English, and so on). A
   game that lacks the chosen language gets the closest one it declares: the other variant, then
