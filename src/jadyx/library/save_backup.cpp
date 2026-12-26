@@ -4,7 +4,10 @@
 
 #include <algorithm>
 #include <atomic>
+#include <chrono>
 #include <cstdio>
+#include <fstream>
+#include <sstream>
 #include <iterator>
 #include <mutex>
 #include <optional>
@@ -37,6 +40,8 @@ constexpr auto SelectedKey = L"save_backup_folder";
 /// Written last in a copy: a folder without it is an unfinished copy and never restored.
 constexpr auto MarkerName = L".jadyx-save";
 constexpr auto StagingSuffix = L".new";
+/// A copy set aside because this install did not write it. Never deleted by the app.
+constexpr auto KeptInfix = L".kept-";
 
 /// One drive operation at a time: the background catch-up, a game's restore or backup and the
 /// portal never write the same copy at once.
@@ -183,6 +188,52 @@ bool HasFiles(const std::filesystem::path& folder) {
     return fingerprint && fingerprint->files != 0;
 }
 
+/// Which copy on the drive this install last wrote or restored for the current user's save. A
+/// copy that is not that one holds progress this save does not come from: another console or
+/// profile, or a save that could not be restored before the game made a new one.
+std::filesystem::path SyncedPath(std::uint64_t application) {
+    const auto user = CurrentUser();
+    if (!user) return {};
+    return Common::FS::GetEdenPath(Common::FS::EdenPath::EdenDir) / "save-backup-synced" /
+           fmt::format("{}-{:016X}", user->RawString(), application);
+}
+
+std::optional<Fingerprint> ReadSynced(std::uint64_t application) {
+    const auto path = SyncedPath(application);
+    if (path.empty()) return std::nullopt;
+    std::ifstream file{path, std::ios::binary};
+    if (!file) return std::nullopt;
+    std::ostringstream text;
+    text << file.rdbuf();
+    Fingerprint fingerprint;
+    if (!ParseFingerprint(text.str(), fingerprint)) return std::nullopt;
+    return fingerprint;
+}
+
+/// A record that is lost or half written only makes the next backup set the copy aside.
+void WriteSynced(std::uint64_t application, const Fingerprint& fingerprint) {
+    const auto path = SyncedPath(application);
+    if (path.empty()) return;
+    std::error_code ec;
+    std::filesystem::create_directories(path.parent_path(), ec);
+    std::ofstream{path, std::ios::binary | std::ios::trunc} << FormatFingerprint(fingerprint);
+}
+
+void ForgetSynced(std::uint64_t application) {
+    const auto path = SyncedPath(application);
+    std::error_code ec;
+    if (!path.empty()) std::filesystem::remove(path, ec);
+}
+
+void SetAside(const StorageFolder& copy, const std::wstring& name) {
+    const auto seconds = std::chrono::duration_cast<std::chrono::seconds>(
+        std::chrono::system_clock::now().time_since_epoch()).count();
+    copy.RenameAsync(winrt::hstring{name + KeptInfix + std::to_wstring(seconds)},
+                     NameCollisionOption::GenerateUniqueName).get();
+    LOG_WARNING(Frontend, "Save backup: a copy this install did not write was kept as {}",
+                winrt::to_string(copy.Name()));
+}
+
 void BackupLocked(std::uint64_t application) {
     const auto local = GameSavePath(application);
     const auto fingerprint = local.empty() ? std::nullopt : LocalFingerprint(local);
@@ -192,14 +243,20 @@ void BackupLocked(std::uint64_t application) {
     if (!copies) return;
     const auto name = CopyName(application);
     const StorageFolder current = ChildFolder(copies, name);
-    if (current && ReadMarker(current) == fingerprint) return;
+    const auto marker = current ? ReadMarker(current) : std::nullopt;
+    if (marker == fingerprint) {
+        WriteSynced(application, *fingerprint);
+        return;
+    }
     // Copied beside the old copy, which goes only once the new one is complete.
     const StorageFolder staging =
         copies.CreateFolderAsync(winrt::hstring{name + StagingSuffix}, CreationCollisionOption::ReplaceExisting).get();
     CopyToDrive(local, staging);
     WriteMarker(staging, *fingerprint);
-    if (current) current.DeleteAsync(StorageDeleteOption::PermanentDelete).get();
+    if (marker && marker != ReadSynced(application)) SetAside(current, name);
+    else if (current) current.DeleteAsync(StorageDeleteOption::PermanentDelete).get();
     staging.RenameAsync(winrt::hstring{name}).get();
+    WriteSynced(application, *fingerprint);
     LOG_INFO(Frontend, "Save backup {:016X}: copied to the drive ({} files, {} bytes)", application,
              fingerprint->files, fingerprint->bytes);
 }
@@ -278,6 +335,12 @@ std::filesystem::path GameSavePath(std::uint64_t application) {
            fmt::format("{:016X}", application);
 }
 
+std::optional<Fingerprint> SaveFingerprint(std::uint64_t application) {
+    if (application == 0) return std::nullopt;
+    const auto folder = GameSavePath(application);
+    return folder.empty() ? std::nullopt : LocalFingerprint(folder);
+}
+
 std::vector<Target> Targets() {
     std::vector<Target> result;
     try {
@@ -341,6 +404,8 @@ bool Restore(std::uint64_t application) {
         EnsureMta();
         const auto local = GameSavePath(application);
         if (local.empty() || HasFiles(local)) return false;
+        // No save here: unless the copy is restored below, what the game makes is a new save.
+        ForgetSynced(application);
         const StorageFolder copies = OpenCopies(false);
         const StorageFolder copy = copies ? FindCopy(copies, application) : nullptr;
         if (!copy) return false;
@@ -354,7 +419,10 @@ bool Restore(std::uint64_t application) {
         std::filesystem::rename(restoring, local);
         // Copying gave the files new write times: the copy is marked as this save, so the next
         // backup does not copy it straight back.
-        if (const auto fingerprint = LocalFingerprint(local)) WriteMarker(copy, *fingerprint);
+        if (const auto fingerprint = LocalFingerprint(local)) {
+            WriteMarker(copy, *fingerprint);
+            WriteSynced(application, *fingerprint);
+        }
         LOG_INFO(Frontend, "Save backup {:016X}: restored from the drive", application);
         return true;
     } catch (const winrt::hresult_error& e) {

@@ -371,6 +371,11 @@ void RunBootWorker(const Jadyx::BootSurface& surface, const std::optional<std::s
     if (backs_up_save && Jadyx::SaveBackup::Restore(library_program_id)) {
         WriteDiag("save backup: restored the save from the drive");
     }
+    // A kept session this run leaves behind untouched while the save moves on is older than the
+    // save: resumed later, it would write the game's old state over it.
+    const auto kept_before = library_game ? Jadyx::PulseSessions::Find(*library_game) : std::nullopt;
+    const auto save_before =
+        kept_before ? Jadyx::SaveBackup::SaveFingerprint(library_program_id) : std::nullopt;
     try {
         WriteDiag("calling RunHeadlessBoot");
         int rc = Jadyx::RunHeadlessBoot(nro_path, surface, config);
@@ -389,6 +394,14 @@ void RunBootWorker(const Jadyx::BootSurface& surface, const std::optional<std::s
         WriteDiag(std::string("std::exception: ") + e.what());
     } catch (...) {
         WriteDiag("unknown exception in RunHeadlessBoot");
+    }
+    if (kept_before) {
+        const auto kept_after = Jadyx::PulseSessions::Find(*library_game);
+        if (kept_after && kept_after->saved == kept_before->saved &&
+            Jadyx::SaveBackup::SaveFingerprint(library_program_id) != save_before) {
+            Jadyx::PulseSessions::Discard(*library_game);
+            WriteDiag("pulse: discarded a kept session older than the save");
+        }
     }
     if (backs_up_save) Jadyx::SaveBackup::Backup(library_program_id);
     done.store(true);
