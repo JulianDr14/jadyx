@@ -369,6 +369,19 @@ public:
     /// Waits for the worker up to this long and never takes the build over: a driver build cannot
     /// be cut short once it runs here. True when it is no longer building.
     [[nodiscard]] bool WaitBuiltFor(u64 microseconds);
+    /// Command recorder: blocks until the PSO is built, and returns it. Null when it was rejected or
+    /// ran out of memory: the draw is left out.
+    [[nodiscard]] ID3D12PipelineState* WaitHandle();
+    /// GPU thread: a draw recorded ahead of this build waits for it on the recorder, so the draws
+    /// after it lose nothing by waiting there as well.
+    void MarkDeferred() noexcept {
+        deferred = true;
+    }
+    [[nodiscard]] bool Deferred() const noexcept {
+        return deferred;
+    }
+    /// A draw needs this build now: moves it ahead of the builds still queued. Once per build.
+    void PromoteBuild();
 
     /// GPU thread: a dormant pipeline queues the build of its PSO from the kept DXIL. False if it
     /// was not dormant.
@@ -597,6 +610,8 @@ private:
     /// that cannot go on without it (WaitBuilt).
     struct PendingBuild {
         std::atomic_bool claimed{};
+        std::atomic_bool promoted{};
+        Common::ThreadWorker* worker{};
         u64 queued_us{};
         Common::UniqueFunction<void> run;
     };
@@ -666,6 +681,7 @@ private:
     u64 last_used_frame{}; ///< GPU thread only.
     bool drawn{};          ///< GPU thread only.
     bool evicted{};        ///< GPU thread only.
+    bool deferred{};       ///< GPU thread only: since its last Wake.
     u64 retry_frame{};     ///< GPU thread only.
     /// Where the DXIL dropped by ReleaseDxil is read back from, and which stages it holds.
     std::optional<DxilDiskCache::Key> released_dxil;
