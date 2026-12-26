@@ -132,6 +132,18 @@
         "repo": "libarchive/libarchive",
         "version": "v3.8.9"
     },
+    "libsmb2": {
+        "bundled": "true",
+        "hash": "30b085900d926f3168280b960adb934e2b659258b4e33b83349b384da04e2220ee2d30caf927239e20109932649d42e92d55ce780f1bde19bdfce3bf304cb7be",
+        "options": [
+            "BUILD_SHARED_LIBS OFF"
+        ],
+        "patches": [
+            "0001-aesni.patch"
+        ],
+        "repo": "sahlberg/libsmb2",
+        "version": "v6.0.0"
+    },
     "libusb": {
         "find_args": "MODULE",
         "hash": "98c5f7940ff06b25c9aa65aa98e23de4c79a4c1067595f4c73cc145af23a1c286639e1ba11185cd91bab702081f307b973f08a4c9746576dc8d01b3620a3aeb5",

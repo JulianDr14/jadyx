@@ -281,7 +281,10 @@ public:
             DrawPadPicker(panel.pad_picker, panel.notice);
         }
         if (view.system.name_editor && ((configuration.open && view.system.open) || view.tab == LibraryTab::Online ||
-                                        view.system.editor_purpose == EditorPurpose::DsuAddress))
+                                        view.system.editor_purpose == EditorPurpose::DsuAddress ||
+                                        view.system.editor_purpose == EditorPurpose::NetworkFolder ||
+                                        view.system.editor_purpose == EditorPurpose::NetworkFolderUser ||
+                                        view.system.editor_purpose == EditorPurpose::NetworkFolderPassword))
             DrawNameEditor(view.system);
         if (management) {
             DrawGameOptions(view.game_options);
@@ -1028,7 +1031,9 @@ private:
             // The version is on the page's kicker; its notices take the corner.
             std::wstring notice;
             unsigned color = Palette::TextHint;
-            if (configuration.busy) {
+            if (configuration.busy && configuration.total == 0 && !configuration.notice.empty()) {
+                notice = configuration.notice;
+            } else if (configuration.busy) {
                 notice = I18n::Format(T::Importing, {std::to_wstring(configuration.completed),
                                                      std::to_wstring(configuration.total)});
             } else if ((view.system.open || view.graphics.open) && !view.system.notice.empty()) {
@@ -1633,6 +1638,7 @@ private:
             rows.push_back({Kind::Open, std::wstring{Tr(T::ImportFirmware)}, {}, FirmwareValue(status)});
             rows.push_back({Kind::Open, std::wstring{Tr(T::ContentUpdates)}});
             rows.push_back({Kind::Open, std::wstring{Tr(T::ContentDlc)}});
+            rows.push_back({Kind::Open, std::wstring{Tr(T::AddNetworkFolder)}, std::wstring{Tr(T::AddNetworkFolderHint)}});
             const auto& network = view.configuration.network;
             rows.push_back({Kind::Open, std::wstring{Tr(T::NetworkConnection)},
                 network.running ? std::wstring{winrt::to_hstring(network.url)} : std::wstring{Tr(T::NetworkStopped)},
@@ -2831,9 +2837,13 @@ private:
         case EditorPurpose::DsuAddress: title = T::DsuAddTitle; hint = T::DsuPageSubtitle; break;
         case EditorPurpose::NextendoServer: title = T::NxServer; hint = T::NxServerEditorHint; break;
         case EditorPurpose::NextendoNat: title = T::NxNat; hint = T::NxNatEditorHint; break;
+        case EditorPurpose::NetworkFolder: title = T::NetworkFolderTitle; hint = T::NetworkFolderHint; break;
+        case EditorPurpose::NetworkFolderUser: title = T::NetworkFolderUser; hint = T::NetworkFolderUserHint; break;
+        case EditorPurpose::NetworkFolderPassword: title = T::OnlinePassword; hint = T::NetworkFolderPasswordHint; break;
         case EditorPurpose::UserName: break;
         }
-        DrawTextEntryPanel(*this, {*page.name_editor, Tr(title), Tr(hint), page.editor_notice},
+        DrawTextEntryPanel(*this, {*page.name_editor, Tr(title), Tr(hint), page.editor_notice,
+                                   page.editor_purpose == EditorPurpose::NetworkFolderPassword},
                            L::EditorX, L::EditorY);
         const float left = L::EditorX + K::Left;
         const float footer = L::EditorY + K::Footer;

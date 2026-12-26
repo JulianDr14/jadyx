@@ -797,6 +797,8 @@ This fork stands on other people's work:
   Font License 1.1 (`dist/uwp/Assets/Fonts/`).
 - [Kenney's Input Prompts](https://kenney.nl/assets/input-prompts), the controller and keyboard
   button glyphs, CC0 (`dist/uwp/Assets/InputPrompts/`).
+- [libsmb2](https://github.com/sahlberg/libsmb2) by Ronnie Sahlberg and contributors, the SMB client
+  for games folders on a NAS or a PC, under the LGPL 2.1 or later.
 - [nx-cheats-db](https://github.com/sthetix/nx-cheats-db) by sthetix, [GameBanana](https://gamebanana.com/)
   and the CNX index, and the people who write the cheats and mods they collect.
 - yuzu, Ryujinx, Sudachi, Citron, Torzu, Suyu and Ryubing, and everyone who worked on the projects

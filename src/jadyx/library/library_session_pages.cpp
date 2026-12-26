@@ -344,6 +344,11 @@ void LibrarySession::ActivateFilesRow() {
         metadata = {}; game_options.open = true; game_options.game = 0;
         game_options.activate = false; game_options.focus = GameOptionsFocus::Content;
     }
+    else if (configuration.selected == FilesAddNetwork) {
+        configuration.notice.clear();
+        network_folder.reset();
+        OpenOnlineEditor(EditorPurpose::NetworkFolder);
+    }
     else if (configuration.selected == FilesNetwork) {
         if (network_portal.Status().running) {
             configuration.network_screen = true;
@@ -376,8 +381,9 @@ void LibrarySession::ActivateFilesRow() {
     }
     else if (configuration.selected >= FilesSources) {
         try {
-            ForgetGameFolder(configuration.status.sources[configuration.selected - FilesSources].token);
-            configuration.notice = Tr(T::FolderRemoved);
+            const auto token = configuration.status.sources[configuration.selected - FilesSources].token;
+            ForgetGameFolder(token);
+            configuration.notice = Tr(IsNetworkToken(token) ? T::NetworkFolderRemoved : T::FolderRemoved);
             configuration.selected = 0; RefreshSetup(); StartScan();
         } catch (...) { configuration.notice = Tr(T::FolderRemoveFailed); }
     } else {
@@ -879,6 +885,9 @@ void LibrarySession::OpenOnlineEditor(EditorPurpose purpose) {
         break;
     case EditorPurpose::HostPassword: initial = online_page.host_password; break;
     case EditorPurpose::ChatMessage: max_length = ChatMaxChars; break;
+    case EditorPurpose::NetworkFolder: initial = L"smb://"; max_length = 512; break;
+    case EditorPurpose::NetworkFolderUser: initial = Wide(network_folder->user); max_length = 128; break;
+    case EditorPurpose::NetworkFolderPassword: initial = Wide(network_folder->password); max_length = 256; break;
     case EditorPurpose::DsuAddress:
         // "a.b.c.d:port" at most.
         max_length = 21;
@@ -893,12 +902,20 @@ void LibrarySession::OpenOnlineEditor(EditorPurpose purpose) {
     default: break;
     }
     system_page.name_editor.emplace(std::move(initial), max_length, NumericEditor(purpose));
+    // User names and passwords start as they are typed, without a phone keyboard's first capital.
+    if ((purpose == EditorPurpose::NetworkFolderUser || purpose == EditorPurpose::NetworkFolderPassword) &&
+        system_page.name_editor->Shifted())
+        system_page.name_editor->ToggleShift();
     system_page.editor_purpose = purpose;
     system_page.editor_notice.clear();
 }
 
 void LibrarySession::FinishOnlineEditor(bool accept, TimePoint now) {
     if (!system_page.name_editor) return;
+    if (system_page.editor_purpose == EditorPurpose::NetworkFolder ||
+        system_page.editor_purpose == EditorPurpose::NetworkFolderUser ||
+        system_page.editor_purpose == EditorPurpose::NetworkFolderPassword)
+        return FinishNetworkFolderEditor(accept);
     auto& page = online_page;
     if (!accept) {
         system_page.name_editor.reset();
@@ -994,6 +1011,9 @@ void LibrarySession::FinishOnlineEditor(bool accept, TimePoint now) {
         PollNextendo();
         break;
     }
+    case EditorPurpose::NetworkFolder:
+    case EditorPurpose::NetworkFolderUser:
+    case EditorPurpose::NetworkFolderPassword: // FinishNetworkFolderEditor.
     case EditorPurpose::UserName: break;
     }
     system_page.name_editor.reset();
@@ -1002,6 +1022,55 @@ void LibrarySession::FinishOnlineEditor(bool accept, TimePoint now) {
         system_page.notice = Tr(saved ? T::SettingsSaved : T::SystemSaveFailed);
         system_notice_until = now + std::chrono::seconds{3};
     }
+}
+
+// Adding a network folder asks for its address, then the user name, then the password. Without a
+// user name (a guest) there is no password to ask for.
+void LibrarySession::FinishNetworkFolderEditor(bool accept) {
+    const std::string value = I18n::ToUtf8(system_page.name_editor->Value());
+    const auto purpose = system_page.editor_purpose;
+    if (!accept) {
+        system_page.name_editor.reset();
+        network_folder.reset();
+        return;
+    }
+    if (purpose == EditorPurpose::NetworkFolder) {
+        network_folder = ParseNetworkAddress(value);
+        if (!network_folder) {
+            system_page.editor_notice = Tr(T::NetworkFolderBad);
+            return;
+        }
+        OpenOnlineEditor(EditorPurpose::NetworkFolderUser);
+        return;
+    }
+    if (purpose == EditorPurpose::NetworkFolderUser) {
+        network_folder->user = value;
+        if (!value.empty()) {
+            OpenOnlineEditor(EditorPurpose::NetworkFolderPassword);
+            return;
+        }
+        network_folder->password.clear();
+    } else {
+        network_folder->password = value;
+    }
+    system_page.name_editor.reset();
+    AddNetworkFolder();
+}
+
+void LibrarySession::AddNetworkFolder() {
+    configuration.busy = true;
+    metadata_worker.request_stop();
+    configuration.notice = I18n::Format(T::NetworkFolderConnecting, {Wide(network_folder->Name())});
+    import_progress.completed = 0;
+    import_progress.total = 0;
+    std::packaged_task<std::string(std::stop_token)> task{[address = std::move(*network_folder), old_metadata = std::move(metadata_worker)](std::stop_token) mutable {
+        if (old_metadata.joinable()) old_metadata.join();
+        return AddNetworkSource(std::move(address));
+    }};
+    network_folder.reset();
+    storage_job = StorageJob::NetworkFolder;
+    import_future = task.get_future();
+    import_worker = std::jthread(std::move(task));
 }
 
 // The room's chat: copied when it changes. Read while it shows; on the other tabs new messages

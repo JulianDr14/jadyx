@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: Copyright 2026 Jadyx Project
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "jadyx/storage/uwp_rom_storage.h"
+#include "jadyx/storage/network_source.h"
 #include "jadyx/storage/storage_path.h"
 #include "jadyx/i18n/localization.h"
 
@@ -389,6 +390,7 @@ public:
         if (!IsStoragePath(path)) return RealVfsFilesystem::OpenFile(path, mode);
         const auto parsed = ParseStoragePath(path);
         if (!parsed || parsed->relative.empty() || mode != FileSys::OpenMode::Read) return {};
+        if (IsNetworkToken(parsed->token)) return OpenNetworkFile(parsed->token, parsed->relative);
         try {
             EnsureStorageApartment();
             if (!StorageApplicationPermissions::FutureAccessList().ContainsItem(winrt::to_hstring(parsed->token))) return {};
@@ -408,6 +410,10 @@ public:
         if (!IsStoragePath(path)) return RealVfsFilesystem::OpenDirectory(path, mode);
         const auto parsed = ParseStoragePath(path);
         if (!parsed || mode != FileSys::OpenMode::Read) return {};
+        if (IsNetworkToken(parsed->token)) {
+            const auto source = OpenNetworkFolder(parsed->token, "");
+            return parsed->relative.empty() ? source : source->GetDirectoryRelative(parsed->relative);
+        }
         try {
             EnsureStorageApartment();
             return MakeDirectory(ResolveFolder(*parsed, parsed->relative), std::string{path});
@@ -418,6 +424,13 @@ public:
         if (!IsStoragePath(path)) return RealVfsFilesystem::GetEntryType(path);
         const auto parsed = ParseStoragePath(path);
         if (!parsed) return FileSys::VfsEntryType::None;
+        if (IsNetworkToken(parsed->token)) {
+            try {
+                const auto item = FindNetworkItem(parsed->token, parsed->relative);
+                return !item ? FileSys::VfsEntryType::None :
+                       item->folder ? FileSys::VfsEntryType::Directory : FileSys::VfsEntryType::File;
+            } catch (const std::exception&) { return FileSys::VfsEntryType::None; }
+        }
         try {
             EnsureStorageApartment();
             if (parsed->relative.empty()) {
@@ -468,9 +481,35 @@ void ScanFolder(StorageFolder folder, const std::string& token, const std::wstri
         if (items.Size() < PageSize) break;
     }
 }
+void ScanNetworkFolder(const std::string& token, const std::wstring& source, const std::string& relative,
+                       unsigned depth, unsigned& visited, LibraryScan& scan, std::stop_token stop) {
+    for (const auto& item : ListNetworkFolder(token, relative)) {
+        if (stop.stop_requested() || scan.limited) return;
+        if (++visited > MaxEntries) { scan.limited = true; return; }
+        const auto child = relative.empty() ? item.name : relative + "/" + item.name;
+        if (!ValidStorageRelative(child)) continue;
+        if (item.folder) {
+            if (depth >= 4) continue;
+            // One folder that cannot be read does not hide the others.
+            try { ScanNetworkFolder(token, source, child, depth + 1, visited, scan, stop); }
+            catch (const NetworkStorageError& e) { AddError(scan, e.what()); }
+            continue;
+        }
+        const auto p = std::filesystem::path{winrt::to_hstring(child).c_str()};
+        auto ext = p.extension().string();
+        std::transform(ext.begin(), ext.end(), ext.begin(), [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+        if (!IsGameExtension(ext)) continue;
+        LibraryEntry entry{p, p.stem().wstring()};
+        entry.launch_path = MakeStoragePath(token, child);
+        entry.source_name = source;
+        entry.added = item.time;
+        scan.entries.push_back(std::move(entry));
+    }
+}
 } // namespace
 
 bool ConsumeStorageReadFailure() { return storage_read_failure.exchange(false); }
+void ReportStorageReadFailure() { storage_read_failure.store(true); }
 void ForgetOpenedFolders() {
     std::scoped_lock lock{source_mutex};
     source_folders.clear();
@@ -520,6 +559,10 @@ std::uint64_t StorageFileStamp(std::string_view path) {
         return ec ? 0 : static_cast<std::uint64_t>(value.time_since_epoch().count());
     }
     try {
+        if (IsNetworkToken(parsed->token)) {
+            const auto item = FindNetworkItem(parsed->token, parsed->relative);
+            return item ? item->stamp : 0;
+        }
         EnsureStorageApartment();
         const auto slash = parsed->relative.rfind('/');
         const auto parent = slash == std::string::npos ? "" : parsed->relative.substr(0, slash);
@@ -541,6 +584,21 @@ std::vector<StorageBrowserEntry> BrowseStorageFolder(std::string_view path, std:
     std::vector<StorageBrowserEntry> result;
     const auto parsed = ParseStoragePath(path);
     if (!parsed) return result;
+    const auto sort = [&result] {
+        std::sort(result.begin(), result.end(), [](const auto& a, const auto& b) {
+            return a.folder != b.folder ? a.folder > b.folder : a.name < b.name;
+        });
+    };
+    if (IsNetworkToken(parsed->token)) {
+        for (const auto& item : ListNetworkFolder(parsed->token, parsed->relative)) {
+            const auto child = parsed->relative.empty() ? item.name : parsed->relative + "/" + item.name;
+            if (!ValidStorageRelative(child) || (!item.folder && !keep(item.name))) continue;
+            result.push_back({MakeStoragePath(parsed->token, child), std::wstring{winrt::to_hstring(item.name)},
+                              item.folder, item.size});
+        }
+        sort();
+        return result;
+    }
     EnsureStorageApartment();
     const auto folder = ResolveFolder(*parsed, parsed->relative);
     for (unsigned start = 0; start < 10000 && !stop.stop_requested(); start += PageSize) {
@@ -555,9 +613,7 @@ std::vector<StorageBrowserEntry> BrowseStorageFolder(std::string_view path, std:
         }
         if (items.Size() < PageSize) break;
     }
-    std::sort(result.begin(), result.end(), [](const auto& a, const auto& b) {
-        return a.folder != b.folder ? a.folder > b.folder : a.name < b.name;
-    });
+    sort();
     return result;
 }
 
@@ -601,6 +657,8 @@ std::vector<StorageBrowserEntry> ContentFolderSources() {
         const auto name = std::filesystem::path{std::wstring{entry.Metadata}}.filename().wstring();
         result.push_back({MakeStoragePath(token), name.empty() ? L"USB" : name, true});
     }
+    for (const auto& source : NetworkSources())
+        result.push_back({MakeStoragePath(source.token), std::wstring{winrt::to_hstring(source.name)}, true});
     return result;
 }
 LibraryScan ScanExternalGameFolders(std::stop_token stop) {
@@ -624,6 +682,14 @@ LibraryScan ScanExternalGameFolders(std::stop_token stop) {
         } catch (const winrt::hresult_error& e) { AddError(result, ErrorText(e)); }
         DropPackageParts(result.entries, first); // Per folder: relative paths repeat across them.
         if (result.limited) break;
+    }
+    for (const auto& source : NetworkSources()) {
+        if (stop.stop_requested() || result.limited) break;
+        const auto first = result.entries.size();
+        try {
+            ScanNetworkFolder(source.token, std::wstring{winrt::to_hstring(source.name)}, "", 0, visited, result, stop);
+        } catch (const std::exception& e) { AddError(result, e.what()); }
+        DropPackageParts(result.entries, first);
     }
     return result;
 }

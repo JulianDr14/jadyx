@@ -20,6 +20,7 @@
 #include "jadyx/storage/nsp_import.h"
 #include "jadyx/storage/portal_fault_log.h"
 #include "jadyx/storage/network_portal.h"
+#include "jadyx/storage/network_source.h"
 
 #include <algorithm>
 #include <chrono>
@@ -91,7 +92,7 @@ private:
                       Refresh = 64, Panel = 128, Left = 256, Right = 512, AddFolder = 1024,
                       Options = 2048, PreviousTab = 4096, NextTab = 8192, Pin = 16384, PreviousManagerTab = 32768, NextManagerTab = 65536 };
     // What the storage worker runs: one at a time, never alongside a manager or the metadata reader.
-    enum class StorageJob { Files, PortalGame, PortalSystem, PortalContent, PortalRemoval, Removal };
+    enum class StorageJob { Files, PortalGame, PortalSystem, PortalContent, PortalRemoval, Removal, NetworkFolder };
     // The entries whose covers the current tab may show, nearest first, and a key that changes
     // when they do.
     struct Covers {
@@ -188,6 +189,8 @@ private:
     void HandleGraphicsPage(TimePoint now);
     void HandleOnlinePage(TimePoint now);
     void OpenOnlineEditor(EditorPurpose purpose);
+    void FinishNetworkFolderEditor(bool accept);
+    void AddNetworkFolder();
     void FinishOnlineEditor(bool accept, TimePoint now);
     void JoinOnline(const std::string& address, std::uint16_t port, const std::string& password, TimePoint now);
     void HandleOnlineHost(TimePoint now);
@@ -303,6 +306,7 @@ private:
     Settings::Language title_language{};
     const LibraryCache cache{DefaultLibraryCacheDirectory()};
     bool return_to_configuration = false;
+    std::optional<NetworkAddress> network_folder; ///< Being typed: address, user name, password.
     unsigned picker_kind = 0; // 0 games, 1 keys, 2 firmware
     std::future<FileSetupStatus> setup_future;
     std::jthread setup_worker;
