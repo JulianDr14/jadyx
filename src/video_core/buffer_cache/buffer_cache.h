@@ -481,7 +481,7 @@ bool BufferCache<P>::DMAClear(GPUVAddr dst_address, u64 amount, u32 value) {
         LOG_ERROR(HW_GPU, "DMA: dropped a {} MiB buffer clear", (amount * sizeof(u32)) >> 20);
         return true;
     }
-    const bool dest_dirty = IsRegionRegistered(*cpu_dst_address, amount);
+    const bool dest_dirty = IsRegionRegistered(*cpu_dst_address, amount * sizeof(u32));
     if (!dest_dirty) {
         return false;
     }
@@ -2083,6 +2083,9 @@ typename BufferCache<P>::OverlapResult BufferCache<P>::ResolveOverlaps(DAddr dev
     bool has_stream_leap = false;
     auto expand_begin = [&](DAddr add_value) {
         static constexpr DAddr min_page = CACHING_PAGESIZE + Core::DEVICE_PAGESIZE;
+        if (begin <= min_page) {
+            return;
+        }
         if (add_value > begin - min_page) {
             begin = min_page;
             device_addr = Core::DEVICE_PAGESIZE;
