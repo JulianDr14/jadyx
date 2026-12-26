@@ -590,7 +590,12 @@ void SessionMenu::Close(GameMenuResult result) {
         const bool screen = UsesScreenResolution(graphics);
         const u32 width = screen ? surface.screen_width : surface.plain_width;
         const u32 height = screen ? surface.screen_height : surface.plain_height;
-        if (width != 0 && std::pair{width, height} != D3D12::GameMenuScreenSize(system.Renderer())) {
+        // Growing past the window's size can lose the device, and here that ends the game: the next
+        // start applies it, where a failure falls back.
+        const bool grows = width > surface.plain_width &&
+                           width > D3D12::GameMenuScreenSize(system.Renderer()).first;
+        if (grows) WriteDiag("menu: the larger output waits for the next start");
+        if (!grows && width != 0 && std::pair{width, height} != D3D12::GameMenuScreenSize(system.Renderer())) {
             bool resized{};
             WithGuestPaused([&] {
                 system.GPU().RunOnGpuThread([&] {
