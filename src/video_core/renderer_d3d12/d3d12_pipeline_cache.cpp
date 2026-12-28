@@ -1192,6 +1192,7 @@ void PipelineCache::LogPipelineStats(std::string_view when) const {
             {PipelineStage::WaitDormant, "wait-dormant"},
             {PipelineStage::WaitEvicted, "wait-evicted"},
             {PipelineStage::WaitCompute, "wait-compute"},
+            {PipelineStage::WaitDraw, "wait-draw"},
         }};
     std::string line;
     for (const auto& [stage, name] : names) {

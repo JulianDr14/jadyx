@@ -827,6 +827,7 @@ void GraphicsPipeline::QueueBuild(Common::ThreadWorker* worker, Common::UniqueFu
         return;
     }
     auto build = std::make_shared<PendingBuild>();
+    build->worker = worker;
     build->queued_us = SteadyMicros();
     build->run = std::move(job);
     {
@@ -926,6 +927,7 @@ bool GraphicsPipeline::Wake(Common::ThreadWorker& worker, bool for_draw) {
     if (!build_state.compare_exchange_strong(expected, State::Building, std::memory_order::acq_rel)) {
         return false;
     }
+    deferred = false;
     QueueBuild(&worker, [this, for_draw] {
         // Without its DXIL the pipeline stays ready with no PSO: its draws are skipped. Out of
         // memory, it keeps the DXIL and stays dormant to be woken again.
@@ -1076,7 +1078,38 @@ void GraphicsPipeline::WaitBuilt() {
     });
 }
 
+ID3D12PipelineState* GraphicsPipeline::WaitHandle() {
+    if (!IsBuilt()) {
+        const u64 wait_start = SteadyMicros();
+        WaitBuilt();
+        GetPipelineStats().Record(PipelineStage::WaitDraw, SteadyMicros() - wait_start);
+    }
+    return IsBuilt() ? pipeline_state.Get() : nullptr;
+}
+
+void GraphicsPipeline::PromoteBuild() {
+    if (!GetPipelineDefer()) {
+        return; // pso_defer=0: the builds keep their order
+    }
+    std::shared_ptr<PendingBuild> build;
+    {
+        std::scoped_lock lock{build_mutex};
+        build = pending;
+    }
+    if (!build || build->claimed.load(std::memory_order::acquire) ||
+        build->promoted.exchange(true, std::memory_order::acq_rel)) {
+        return;
+    }
+    // The entry already queued finds the build claimed and does nothing.
+    build->worker->QueueWorkFront([this, build] {
+        if (!build->claimed.exchange(true, std::memory_order::acq_rel)) {
+            RunClaimed(*build);
+        }
+    });
+}
+
 bool GraphicsPipeline::WaitBuiltFor(u64 microseconds) {
+    PromoteBuild();
     BoostBuilder();
     std::unique_lock lock{build_mutex};
     return build_condvar.wait_for(lock, std::chrono::microseconds{microseconds}, [this] {
