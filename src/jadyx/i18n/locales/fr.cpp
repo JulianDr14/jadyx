@@ -367,6 +367,7 @@ const Catalog FrenchCatalog = MakeCatalog({
     {Text::ImportFailed, L"Import impossible. Vérifiez le dossier, l'espace libre et la connexion USB."},
     {Text::StorageUnavailable, L"Disque USB ou dossier indisponible. Connectez-le ou ajoutez-le à nouveau. {0}"},
     {Text::GameOpenFailed, L"Impossible d'ouvrir le jeu. Connectez le disque USB ou ajoutez à nouveau son dossier."},
+    {Text::GameAccessDenied, L"Le disque USB ne laisse pas Jadyx lire ce jeu. Sur un PC, copiez-le sur un disque exFAT."},
     {Text::GameReadFailed, L"Impossible de lire le jeu depuis son dossier."},
     {Text::GameReadPast4GiB, L"Impossible de lire le jeu au-delà de 4 Gio."},
     {Text::GameReadEndFailed, L"Impossible de lire la fin du jeu."},

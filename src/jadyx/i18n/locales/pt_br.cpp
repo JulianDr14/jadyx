@@ -367,6 +367,7 @@ const Catalog PortugueseBrazilCatalog = MakeCatalog({
     {Text::ImportFailed, L"Não foi possível importar. Verifique a pasta, o espaço livre e a conexão USB."},
     {Text::StorageUnavailable, L"USB ou pasta indisponível. Conecte ou adicione de novo. {0}"},
     {Text::GameOpenFailed, L"Não foi possível abrir o jogo. Conecte o USB ou adicione a pasta dele de novo."},
+    {Text::GameAccessDenied, L"O USB não deixa o Jadyx ler este jogo. Em um PC, copie-o para uma unidade exFAT."},
     {Text::GameReadFailed, L"Não foi possível ler o jogo na pasta."},
     {Text::GameReadPast4GiB, L"Não foi possível ler o jogo além de 4 GiB."},
     {Text::GameReadEndFailed, L"Não foi possível ler o final do jogo."},
