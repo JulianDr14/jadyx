@@ -14,8 +14,8 @@ Leer esto antes de investigar un `DEVICE_HUNG` (`0x887A0006`) o cualquier
    depuración. Buscar `NEVER FINISHED` y `D3D12 GPU hang: its pipeline`.
 3. **Comparar varios cuelgues.** Con dos o tres logs, buscar el draw que está en todos, no el
    comando culpado en cada uno. Mirar su topología, etapas, formatos y número de índices.
-4. **Confirmar sin arreglar.** `hang_draw=<hash VS>` con `hang_skip=1` omite los draws de ese
-   vertex shader. Si el cuelgue desaparece, es él. Si sigue, ese draw no es la causa.
+4. **Confirmar la causa.** Omitir en el código los draws de ese vertex shader, solo para la prueba.
+   Si el cuelgue desaparece, es él. Si sigue, ese draw no es la causa. No dejar la prueba en la rama.
 5. **Buscar la decisión duplicada.** Si el PSO y el draw no coinciden, preguntar quién decide
    cada lado. El arreglo es que lo decida uno solo, no copiar la condición en el otro.
 
@@ -68,7 +68,9 @@ se dibujan como puntos, igual que en Vulkan. No se sabe qué hace con ellos el h
   activarla.
 
 **Descartado por el camino**, con prueba: copias entre profundidad y color, memoria de render
-targets compartida, compactación de heaps y división de caras de stencil.
+targets compartida, compactación de heaps y división de caras de stencil. Los cambios y las opciones
+de esas pruebas se quitaron.
 
-**Estado.** Probado en PC (AMD): pasó la zona del cuelgue sin `device removed`, y el log muestra el
-objeto resuelto como puntos. Pendiente en la Series.
+**Estado.** Probado en PC (AMD) en dos partidas, la segunda ya sin los cambios descartados: ambas
+pasaron la zona del cuelgue sin `device removed`, y el log muestra el objeto resuelto como puntos.
+Pendiente en la Series.
