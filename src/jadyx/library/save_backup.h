@@ -15,6 +15,7 @@
 
 #include <cstdint>
 #include <filesystem>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -44,6 +45,9 @@ void Select(const std::string& token);
 /// After the player adds a games folder: when no backup is on and that folder already holds
 /// copies (a reinstall), it becomes the backup's folder.
 void AdoptIfItHasSaves(const std::string& token);
+
+/// What the save of `application` holds now; none without one. Works with the backup off.
+std::optional<Fingerprint> SaveFingerprint(std::uint64_t application);
 
 /// Before a game starts: when the game has no save here and the drive has a copy, the copy
 /// comes back. True when it did.

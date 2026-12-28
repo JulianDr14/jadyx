@@ -145,7 +145,10 @@ private:
     }
 
     Result DoFlush() {
-        // Exists for SDK compatibiltity -- No need to flush file.
+        // The game takes its data as safe after this: a power cut must not find it in a buffer.
+        if (backend->IsWritable() && !backend->CommitForCheckpoint()) {
+            LOG_ERROR(Service_FS, "File flush failed: file={}", backend->GetFullPath());
+        }
         R_SUCCEED();
     }
 
