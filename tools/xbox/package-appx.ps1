@@ -233,7 +233,10 @@ if ($Canary) {
     $mf.Package.Properties.DisplayName = "Jadyx Canary"
     $mf.Package.Applications.Application.VisualElements.DisplayName = "Jadyx Canary"
     # Its own launch links, so a jadyx: link never asks which of the two apps opens it.
-    $mf.Package.Applications.Application.Extensions.Extension.Protocol.Name = "jadyx-canary"
+    # Picked by category: the application declares more than one extension.
+    $protocol = @($mf.Package.Applications.Application.Extensions.Extension |
+                  Where-Object { $_.Category -eq "windows.protocol" })[0]
+    $protocol.Protocol.Name = "jadyx-canary"
     Write-Host "identity : Jadyx.Canary (installs next to Jadyx, links jadyx-canary:)"
 }
 if ($Version -or $Canary) {

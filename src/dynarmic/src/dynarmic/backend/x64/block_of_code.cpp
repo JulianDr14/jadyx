@@ -455,6 +455,13 @@ bool AdjustMinimumWorkingSet(const CodeLockApi& api, std::ptrdiff_t delta) {
     const SIZE_T new_minimum = delta >= 0 ? minimum + static_cast<SIZE_T>(delta)
                                           : minimum - std::min<SIZE_T>(minimum, static_cast<SIZE_T>(-delta));
     const SIZE_T new_maximum = std::max<SIZE_T>(maximum, new_minimum + CODE_CHUNK_SIZE);
+    // Setting a maximum below what the process uses makes Windows trim it down to that at once: the
+    // caller waits for it (201 ms for one chunk, measured on a Series X), and the threads then fault
+    // their memory back. Ask for a maximum above anything the app may use.
+    constexpr SIZE_T NEVER_TRIM = SIZE_T{8} << 30;
+    if (api.set_working_set(GetCurrentProcess(), new_minimum, std::max(new_maximum, NEVER_TRIM), flags) != FALSE) {
+        return true;
+    }
     return api.set_working_set(GetCurrentProcess(), new_minimum, new_maximum, flags) != FALSE;
 }
 

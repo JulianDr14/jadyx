@@ -7,22 +7,30 @@
 #include <algorithm>
 #include <array>
 #include <atomic>
+#include <chrono>
+#include <cstdio>
 #include <cstring>
 #include <cwctype>
+#include <filesystem>
+#include <map>
 #include <mutex>
+#include <optional>
 #include <thread>
 #include <windows.h>
 #include <objbase.h>
 #include <fileapifromapp.h>
+#include <winrt/Windows.Devices.Enumeration.h>
 #include <winrt/Windows.Foundation.Collections.h>
 #include <winrt/Windows.Storage.AccessCache.h>
 #include <winrt/Windows.Storage.Streams.h>
 #include <winrt/Windows.Storage.Search.h>
 #include <winrt/Windows.Storage.FileProperties.h>
+#include "common/fs/path_util.h"
 #include "common/host_stalls.h"
 #include "common/logging.h"
 #include "core/file_sys/vfs/vfs_real.h"
 #include "core/loader/nro.h"
+#include "jadyx/app/boot_diag.h"
 
 namespace Jadyx {
 namespace {
@@ -55,9 +63,120 @@ void AddError(LibraryScan& scan, std::string_view error) {
         scan.error += error;
     }
 }
+// Opening a saved folder. Right after sign-in or a resume, Windows can answer "file not found" for
+// a USB folder whose grant is fine: the drive is still mounting. Each attempt also tries the path
+// the folder was added from (removableStorage) and renews the grant from it. Such errors are retried
+// for one shared grace period after launch or a drive arrival, so a drive that is really gone costs
+// a few seconds once, not per folder. Opened folders are kept until the next scan, so every file a
+// game opens does not go through the access list again.
+constexpr auto SourceWait = std::chrono::seconds{8};
+constexpr auto SourceRetry = std::chrono::milliseconds{500};
+std::mutex source_mutex;
+std::map<std::wstring, StorageFolder> source_folders;
+std::optional<std::chrono::steady_clock::time_point> source_grace_end;
+
+bool TransientStorageError(winrt::hresult code) {
+    switch (static_cast<std::uint32_t>(code.value)) {
+    case 0x80070002: // ERROR_FILE_NOT_FOUND
+    case 0x80070003: // ERROR_PATH_NOT_FOUND
+    case 0x80070015: // ERROR_NOT_READY
+    case 0x80070037: // ERROR_DEV_NOT_EXIST
+    case 0x8007045D: // ERROR_IO_DEVICE
+    case 0x800701B1: // ERROR_NO_SUCH_DEVICE
+        return true;
+    default:
+        return false;
+    }
+}
+// Test hook: a file named rom_storage_fault_fal in the config folder makes every access-list lookup
+// fail as a missing drive would, so the path fallback can be checked on the console at will.
+bool AccessListFaultInjected() {
+    static const bool injected = [] {
+        std::error_code ec;
+        return std::filesystem::exists(
+            Common::FS::GetEdenPath(Common::FS::EdenPath::ConfigDir) / "rom_storage_fault_fal", ec);
+    }();
+    return injected;
+}
+std::string HresultText(const winrt::hresult_error& e) {
+    char code[16];
+    std::snprintf(code, sizeof(code), "%08X", static_cast<std::uint32_t>(e.code().value));
+    return std::string{code} + " " + winrt::to_string(e.message());
+}
+std::wstring SourceAddedPath(const AccessCache::StorageItemAccessList& list, const winrt::hstring& token) {
+    for (const auto& entry : list.Entries())
+        if (entry.Token == token) return std::wstring{entry.Metadata};
+    return {};
+}
+// The folder a source was added from, opened without its grant. By path first; if the broker refuses
+// a path, through the removable drive whose root it starts with.
+StorageFolder OpenAddedPath(const std::wstring& added) {
+    try {
+        return StorageFolder::GetFolderFromPathAsync(added).get();
+    } catch (const winrt::hresult_error&) {
+        const std::filesystem::path path{added};
+        const auto root = path.root_path().wstring();
+        if (root.empty()) throw;
+        for (const auto& drive : KnownFolders::RemovableDevices().GetFoldersAsync().get()) {
+            if (_wcsicmp(drive.Path().c_str(), root.c_str()) != 0) continue;
+            auto folder = drive;
+            for (const auto& part : path.relative_path())
+                if (!part.empty()) folder = folder.GetFolderAsync(part.wstring()).get();
+            return folder;
+        }
+        throw;
+    }
+}
+StorageFolder OpenSource(const winrt::hstring& token) {
+    const std::wstring key{token};
+    std::chrono::steady_clock::time_point deadline;
+    {
+        std::scoped_lock lock{source_mutex};
+        if (const auto found = source_folders.find(key); found != source_folders.end()) return found->second;
+        if (!source_grace_end) source_grace_end = std::chrono::steady_clock::now() + SourceWait;
+        deadline = *source_grace_end;
+    }
+    auto list = StorageApplicationPermissions::FutureAccessList();
+    const auto name = winrt::to_string(token);
+    const auto path = SourceAddedPath(list, token);
+    winrt::hresult_error failure;
+    const auto keep = [&](const StorageFolder& folder) {
+        std::scoped_lock lock{source_mutex};
+        source_folders.insert_or_assign(key, folder);
+        return folder;
+    };
+    for (unsigned attempt = 1;; ++attempt) {
+        try {
+            if (AccessListFaultInjected())
+                throw winrt::hresult_error(HRESULT_FROM_WIN32(ERROR_FILE_NOT_FOUND), L"injected by rom_storage_fault_fal");
+            auto folder = list.GetFolderAsync(token).get();
+            if (attempt > 1) WriteDiag("storage: " + name + " opened on attempt " + std::to_string(attempt));
+            return keep(folder);
+        } catch (const winrt::hresult_error& e) {
+            failure = e;
+            if (attempt == 1)
+                WriteDiag("storage: " + name + " (" + winrt::to_string(path) + ") access list failed: " + HresultText(e));
+        }
+        if (!path.empty()) {
+            try {
+                auto folder = OpenAddedPath(path);
+                list.AddOrReplace(token, folder, path);
+                WriteDiag("storage: " + name + " reopened from " + winrt::to_string(path) +
+                          " on attempt " + std::to_string(attempt) + "; access renewed");
+                return keep(folder);
+            } catch (const winrt::hresult_error& e) {
+                if (attempt == 1) WriteDiag("storage: " + name + " path fallback failed: " + HresultText(e));
+            }
+        }
+        if (!TransientStorageError(failure.code()) || std::chrono::steady_clock::now() >= deadline) break;
+        std::this_thread::sleep_for(SourceRetry);
+    }
+    WriteDiag("storage: " + name + " unavailable: " + HresultText(failure));
+    throw failure;
+}
+
 StorageFolder ResolveFolder(const StoragePath& path, std::string_view relative) {
-    auto folder = StorageApplicationPermissions::FutureAccessList().GetFolderAsync(
-        winrt::to_hstring(path.token)).get();
+    auto folder = OpenSource(winrt::to_hstring(path.token));
     while (!relative.empty()) {
         const auto slash = relative.find('/');
         folder = folder.GetFolderAsync(winrt::to_hstring(relative.substr(0, slash))).get();
@@ -352,6 +471,47 @@ void ScanFolder(StorageFolder folder, const std::string& token, const std::wstri
 } // namespace
 
 bool ConsumeStorageReadFailure() { return storage_read_failure.exchange(false); }
+void ForgetOpenedFolders() {
+    std::scoped_lock lock{source_mutex};
+    source_folders.clear();
+}
+
+namespace {
+std::atomic<bool> storage_arrived{};
+std::mutex watcher_mutex;
+winrt::Windows::Devices::Enumeration::DeviceWatcher storage_watcher{nullptr};
+} // namespace
+void WatchRemovableStorage() {
+    using namespace winrt::Windows::Devices::Enumeration;
+    std::scoped_lock lock{watcher_mutex};
+    if (storage_watcher) return;
+    try {
+        // Disk volumes (GUID_DEVINTERFACE_VOLUME). Windows.Devices.Portable's StorageDevice selector
+        // is not registered on Xbox (0x80040154).
+        storage_watcher = DeviceInformation::CreateWatcher(
+            L"System.Devices.InterfaceClassGuid:=\"{53F5630D-B6BF-11D0-94F2-00A0C91EFB8B}\" AND "
+            L"System.Devices.InterfaceEnabled:=System.StructuredQueryType.Boolean#True");
+        // The watcher first reports the drives already there; only later ones are arrivals.
+        auto enumerated = std::make_shared<std::atomic<bool>>(false);
+        storage_watcher.Added([enumerated](const auto&, const DeviceInformation& device) {
+            if (!enumerated->load()) return;
+            WriteDiag("storage: removable drive arrived: " + winrt::to_string(device.Name()));
+            {
+                std::scoped_lock lock{source_mutex};
+                source_folders.clear();
+                source_grace_end.reset(); // A drive that is still mounting gets the full wait again.
+            }
+            storage_arrived = true;
+        });
+        storage_watcher.Removed([](const auto&, const DeviceInformationUpdate&) { ForgetOpenedFolders(); });
+        storage_watcher.EnumerationCompleted([enumerated](const auto&, const auto&) { *enumerated = true; });
+        storage_watcher.Start();
+    } catch (const winrt::hresult_error& e) {
+        storage_watcher = nullptr;
+        WriteDiag("storage: removable drive watcher unavailable: " + HresultText(e));
+    }
+}
+bool ConsumeRemovableStorageArrival() { return storage_arrived.exchange(false); }
 std::uint64_t StorageFileStamp(std::string_view path) {
     const auto parsed = ParseStoragePath(path);
     if (!parsed) {
@@ -445,17 +605,21 @@ std::vector<StorageBrowserEntry> ContentFolderSources() {
 }
 LibraryScan ScanExternalGameFolders(std::stop_token stop) {
     EnsureStorageApartment();
+    ForgetOpenedFolders();
     LibraryScan result;
     unsigned visited = 0, sources = 0;
-    auto list = StorageApplicationPermissions::FutureAccessList();
-    for (const auto& entry : list.Entries()) {
+    // A copy: reopening a source by path rewrites its entry in the list.
+    std::vector<winrt::hstring> tokens;
+    for (const auto& entry : StorageApplicationPermissions::FutureAccessList().Entries())
+        tokens.push_back(entry.Token);
+    for (const auto& entry_token : tokens) {
         if (stop.stop_requested()) break;
-        const auto token = winrt::to_string(entry.Token);
+        const auto token = winrt::to_string(entry_token);
         if (!IsGameToken(token)) continue;
         if (++sources > MaxSources) { result.limited = true; break; }
         const auto first = result.entries.size();
         try {
-            auto folder = list.GetFolderAsync(entry.Token).get();
+            auto folder = OpenSource(entry_token);
             ScanFolder(folder, token, std::wstring{folder.Name()}, "", 0, visited, result, stop);
         } catch (const winrt::hresult_error& e) { AddError(result, ErrorText(e)); }
         DropPackageParts(result.entries, first); // Per folder: relative paths repeat across them.
