@@ -135,6 +135,12 @@ Patch-File "src\microsoft\spirv_to_dxil\meson.build" `
     "      'spirv_to_dxil.h',`n" `
     "      'spirv_to_dxil.h',`n      'eden_pipeline.c',`n      'eden_spirv_to_dxil.h',`n"
 
+# Half floats unpacked and then turned into integers: NIR folds the f2f32 the rule above needs, and
+# the 16-bit operation left made the whole shader need native 16-bit, which the consoles reject.
+Patch-File "src\microsoft\compiler\dxil_nir_algebraic.py" `
+    "  (('u2u32', ('f2f16_rtz', 'a@32')), ('pack_half_2x16_split', 'a', 0)),`n]`n" `
+    "  (('u2u32', ('f2f16_rtz', 'a@32')), ('pack_half_2x16_split', 'a', 0)),`n]`nfor op in ('f2i32', 'f2i64', 'f2u32', 'f2u64'):`n    no_16bit_conv += [((op, ('u2u16', 'a@32')), (op, ('unpack_half_x_dxil', a)))]`n"
+
 # --- Python tools -----------------------------------------------------------------------------
 if (-not (Test-Path (Join-Path $venv "Scripts\meson.exe"))) {
     Write-Host "creating the meson venv ..."

@@ -69,6 +69,12 @@ void SetPipelineBuildPriority(u32 base, u32 boost);
 void SetPipelineBuildLend(bool lend);
 [[nodiscard]] bool GetPipelineBuildLend() noexcept;
 
+/// A draw that has to wait for its pipeline is recorded at once and the command recorder waits
+/// before it binds the PSO, as dispatches do ("pso_defer=", default on). The GPU thread goes on, so
+/// the pipelines of the draws after it build side by side instead of one after another.
+void SetPipelineDefer(bool defer);
+[[nodiscard]] bool GetPipelineDefer() noexcept;
+
 /// A draw whose pipeline is still being built.
 struct PendingDraw {
     u32 vertices;
