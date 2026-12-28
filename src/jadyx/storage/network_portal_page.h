@@ -133,7 +133,7 @@ button.move.dev:hover:not(:disabled){color:var(--cyan);border-color:rgba(46,181,
 .moving progress{height:6px}.items li.busy-row{border-color:rgba(46,181,229,.35)}
 #content-where{margin:0 0 8px}#content-where button{display:inline-flex;align-items:center;gap:7px}#content-where .ico{width:15px;height:15px;stroke-width:2}
 #content-where-hint{font-size:13px;margin:0 0 16px;font-variant-numeric:tabular-nums}#content-where-hint b{color:var(--text);font-weight:600}#content-where-hint.dev b{color:var(--cyan)}
-#save-intro,#save-warning{font-size:13px;margin:0 0 16px}#save-pane .drop{margin-top:20px}#save-warning{margin-top:12px}#logs-help{margin-top:6px;max-width:44em}
+#save-intro,#save-warning,#shaders-intro,#shaders-note{font-size:13px;margin:0 0 16px}#save-pane .drop,#shaders-pane .drop{margin-top:20px}#save-warning,#shaders-note{margin-top:12px}#logs-help{margin-top:6px;max-width:44em}
 #save-error{margin:0 0 16px;padding:12px 14px;border-radius:12px;color:var(--warn);background:rgba(240,194,122,.08);border:1px solid rgba(240,194,122,.24);overflow-wrap:anywhere}
 button.link{height:auto;padding:0;border:0;background:none;color:var(--cyan);text-decoration:underline;font-weight:500}button.link:hover:not(:disabled){background:none}
 #save-help{margin:0 0 20px;padding:14px 16px;border-radius:12px;background:var(--row);border:1px solid var(--line)}#save-help.flash{border-color:var(--cyan)}
@@ -212,12 +212,15 @@ a.pill#nx-open{color:var(--canvas);background:var(--text);border-color:transpare
 <div id="game" hidden><button class="back" id="game-back">← Library</button>
 <div class="hero"><div class="art" id="game-art"></div><div><h2 id="game-name"></h2><p id="game-meta"></p></div><button class="danger" id="game-remove">Delete game</button></div>
 <p id="game-warning"></p>
-<nav class="seg" role="tablist"><button id="kind-update" role="tab" aria-selected="true">Updates</button><button id="kind-dlc" role="tab" aria-selected="false">DLC</button><button id="kind-save" role="tab" aria-selected="false">Save</button></nav>
+<nav class="seg" role="tablist"><button id="kind-update" role="tab" aria-selected="true">Updates</button><button id="kind-dlc" role="tab" aria-selected="false">DLC</button><button id="kind-save" role="tab" aria-selected="false">Save</button><button id="kind-shaders" role="tab" aria-selected="false">Shaders</button></nav>
 <ul class="items" id="items"></ul>
 <nav class="seg" id="content-where" role="tablist" hidden><button id="content-where-internal" role="tab" aria-selected="true"><svg class="ico" viewBox="0 0 24 24"><rect x="4" y="4" width="16" height="16" rx="3"/><path d="M9 9h6v6H9z"/></svg><span id="content-where-internal-label">Internal storage</span></button><button id="content-where-developer" role="tab" aria-selected="false"><svg class="ico" viewBox="0 0 24 24"><rect x="3" y="13" width="18" height="7" rx="2"/><path d="M5 13 7.5 5h9L19 13M7 16.5h.01"/></svg><span id="content-where-developer-label">Dev storage (D:)</span></button></nav>
 <p id="content-where-hint" hidden></p>
 <label class="drop" id="content-zone"><input id="content-files" type="file" accept=".nsp,.xci,.nsz,.xcz" multiple><svg class="ico" viewBox="0 0 24 24"><path d="M12 15V4m0 0L8 8m4-4 4 4"/><path d="M4 15v3a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-3"/></svg>
 <strong id="content-pick">Choose update NSP, NSZ, XCI or XCZ files</strong><span id="content-drop">or drop them here</span><span class="picked" id="content-picked"></span></label>
+<div id="shaders-pane" hidden><p id="shaders-intro"></p><div class="actions"><button id="shaders-download" class="primary"></button></div>
+<label class="drop"><input id="shaders-file" type="file" accept=".bin"><strong id="shaders-pick"></strong><span class="picked" id="shaders-picked"></span></label>
+<p id="shaders-note"></p><div class="actions"><button id="shaders-send" class="primary"></button></div></div>
 <div id="save-pane" hidden><p id="save-intro"></p><div class="actions"><button id="save-download" class="primary">Download save</button></div>
 <label class="drop"><input id="save-file" type="file" accept=".zip,.7z,.rar"><svg class="ico" viewBox="0 0 24 24"><path d="M12 15V4m0 0L8 8m4-4 4 4"/><path d="M4 15v3a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-3"/></svg>
 <strong id="save-pick">Choose the save (.zip, .7z or .rar)</strong><span id="save-drop">or drop it here</span><span class="picked" id="save-picked"></span></label>
@@ -669,6 +672,22 @@ const saveWords=pt?{
  space:'There is not enough free space on the console.',profile:'There is no user in Jadyx. Open a game once and try again.',
  disk:'The save could not be written; the previous one was kept.',export_disk:'The save could not be read on the console.',
  no_save:'This game has no save on this console yet.',failed:'The save could not be loaded; the previous one was kept.'};
+// The shaders this console built for the game: taken to another console of the player, whose loading
+// screen then builds them before the first play.
+const shaderWords=pt?{tab:'Shaders',intro:'Os shaders que este console já preparou para este jogo. Leve-os para outro console seu e o jogo travará menos desde a primeira partida.',
+ download:'Baixar shaders',pick:'Selecionar o arquivo de shaders (.bin)',send:'Carregar shaders',note:'São somados aos que já existem. A próxima abertura do jogo pode demorar mais.',
+ downloaded:'Shaders baixados.',loaded:'Shaders carregados. Serão preparados quando você abrir o jogo.',choose:'Selecione o arquivo de shaders.',
+ shaders_file:'O arquivo não é uma lista de shaders do Jadyx.',no_shaders:'Este jogo ainda não tem shaders neste console. Jogue uma vez.',disk:'Não foi possível guardar os shaders.'
+}:es?{tab:'Shaders',intro:'Los shaders que esta consola ya preparó para este juego. Llévalos a otra consola tuya y el juego dará menos tirones desde la primera partida.',
+ download:'Descargar shaders',pick:'Seleccionar el archivo de shaders (.bin)',send:'Cargar shaders',note:'Se suman a los que ya hay. La próxima vez que abras el juego puede tardar más.',
+ downloaded:'Shaders descargados.',loaded:'Shaders cargados. Se prepararán cuando abras el juego.',choose:'Selecciona el archivo de shaders.',
+ shaders_file:'El archivo no es una lista de shaders de Jadyx.',no_shaders:'Este juego todavía no tiene shaders en esta consola. Juega una vez.',disk:'No se pudieron guardar los shaders.'
+}:{tab:'Shaders',intro:'The shaders this console has already prepared for this game. Take them to another console of yours and the game stutters less from the first play.',
+ download:'Download shaders',pick:'Choose the shader file (.bin)',send:'Load shaders',note:'They are added to the ones already here. The next start of the game may take longer.',
+ downloaded:'Shaders downloaded.',loaded:'Shaders loaded. They will be prepared when you open the game.',choose:'Choose the shader file.',
+ shaders_file:'The file is not a Jadyx shader list.',no_shaders:'This game has no shaders on this console yet. Play it once.',disk:'The shaders could not be saved.'};
+for(const [id,key]of [['kind-shaders','tab'],['shaders-intro','intro'],['shaders-download','download'],['shaders-pick','pick'],['shaders-send','send'],['shaders-note','note']])$(id).textContent=shaderWords[key];
+function shaderError(error){const word=String(error&&error.message||error).split(':')[0];$('message').textContent=shaderWords[word]||libraryWords[word]||words[word]||libraryWords.failed;}
 // The errors the guide answers: what the archive holds, not how it travelled.
 const saveStructural=['empty','not_save','wrong_game','archive_unsafe','bad_name','not_archive','save_file','save_folder','save_unknown'];
 for(const [id,key]of [['kind-save','tab'],['save-intro','intro'],['save-download','download'],['save-pick','pick'],['save-drop','drop'],['save-send','send'],
@@ -706,7 +725,7 @@ async function checkSave(file){
 }
 let games=[],revision=-1,libraryAt=0,gameId='',kind='update',contents=null,armed='',armedTimer=0,removalSerial=0,lastContent='',contentWhere='internal';
 const covers=new Map(),gone=new Set();
-const contentTarget=()=>({key:'content',base:'/api/v1/content/uploads',tag:kind+':'+gameId,metadata:kind==='save'?{kind,application:gameId}:{kind,application:gameId,destination:contentWhere},rate:'content-rate',eta:'content-eta'});
+const contentTarget=()=>({key:'content',base:'/api/v1/content/uploads',tag:kind+':'+gameId,metadata:kind==='save'||kind==='shaders'?{kind,application:gameId}:{kind,application:gameId,destination:contentWhere},rate:'content-rate',eta:'content-eta'});
 function node(tag,className,text){const n=document.createElement(tag);if(className)n.className=className;if(text)n.textContent=text;return n;}
 // Covers come with the session header, so they are fetched once into blob URLs.
 async function cover(id,art){
@@ -747,16 +766,16 @@ function openGame(id,fresh){
  const game=games.find(g=>g.id===id);
  if(!game||gone.has(id)){gameId='';render();return;}
  if(fresh){gameId=id;contents=null;armed='';chooseKind('update');$('library-note').textContent='';$('content-files').value='';$('content-picked').textContent='';
-  $('save-file').value='';$('save-picked').textContent='';clearSaveError();showSaveHelp(false);}
+  $('save-file').value='';$('save-picked').textContent='';clearSaveError();showSaveHelp(false);$('shaders-file').value='';$('shaders-picked').textContent='';}
  $('game-name').textContent=game.name;$('game-meta').textContent=[game.developer,game.version].filter(Boolean).join(' · ');
  showCover($('game-art'),id);loadContents();render();
 }
 function chooseKind(next){
- kind=next;armed='';const save=kind==='save';
- for(const k of ['update','dlc','save'])$('kind-'+k).ariaSelected=String(k===kind);
- $('items').hidden=save;$('content-zone').hidden=save;$('content-send').hidden=save;$('save-pane').hidden=!save;
+ kind=next;armed='';const shaders=kind==='shaders',save=kind==='save'||shaders;
+ for(const k of ['update','dlc','save','shaders'])$('kind-'+k).ariaSelected=String(k===kind);
+ $('items').hidden=save;$('content-zone').hidden=save;$('content-send').hidden=save;$('save-pane').hidden=kind!=='save';$('shaders-pane').hidden=!shaders;
  if(save)$('content-where').hidden=$('content-where-hint').hidden=true;
- if(!save)$('content-pick').textContent=libraryWords['pick_'+kind];else saveTree();
+ if(!save)$('content-pick').textContent=libraryWords['pick_'+kind];else if(!shaders)saveTree();
  renderItems();
 }
 // Nothing deletes or installs while another storage job runs; the server refuses it as well.
@@ -807,7 +826,7 @@ async function move(item,to){
  renderItems();
 }
 function renderItems(){
- if(!gameId||kind==='save')return;
+ if(!gameId||kind==='save'||kind==='shaders')return;
  const list=(contents||[]).filter(c=>c.kind===kind),busy=libraryBusy(),dev=!!(state.content||{}).developer_available;
  $('items').replaceChildren(...(list.length?list.map(item=>{
   const row=node('li'),text=node('span'),meta=node('div','meta');
@@ -861,9 +880,9 @@ function renderLibrary(){
  const room=(contents||[]).map(i=>(missingRoom(i,'internal')?1:0)+''+(missingRoom(i,'developer')?1:0)).join();
  if(busy!==lastBusy||moveKey!==lastMove||room!==lastRoom){lastBusy=busy;lastMove=moveKey;lastRoom=room;renderItems();}else renderMove();
  // Updates and DLC choose their storage like games; a pending file keeps the one it started with.
- const pendingContent=!!content.id&&content.phase!=='complete'&&(content.tag||'')!=='save:'+gameId,dev=!!content.developer_available;
+ const pendingContent=!!content.id&&content.phase!=='complete'&&!['save:'+gameId,'shaders:'+gameId].includes(content.tag||''),dev=!!content.developer_available;
  if(pendingContent)contentWhere=content.destination==='developer'?'developer':'internal';else if(!dev)contentWhere='internal';
- const showWhere=kind!=='save'&&(dev||contentWhere==='developer');
+ const showWhere=kind!=='save'&&kind!=='shaders'&&(dev||contentWhere==='developer');
  $('content-where').hidden=$('content-where-hint').hidden=!showWhere;
  for(const id of ['internal','developer']){const b=$('content-where-'+id);b.ariaSelected=String(contentWhere===id);b.disabled=contentRunning||pendingContent;}
  const free=((contentWhere==='developer'?content.developer_free_bytes:content.free_bytes)||0)/1073741824;
@@ -876,6 +895,7 @@ function renderLibrary(){
  $('content-files').disabled=contentRunning;
  $('content-send').disabled=busy||s.available===false||['ready','validating','publishing'].includes(s.phase);
  $('save-send').disabled=$('content-send').disabled;$('save-file').disabled=contentRunning;$('save-download').disabled=saveDownloading;
+ $('shaders-send').disabled=$('content-send').disabled;$('shaders-file').disabled=contentRunning;$('shaders-download').disabled=saveDownloading;
  $('content-pause').disabled=!active||systemRunning;$('content-discard').disabled=!active||systemRunning;
  $('content-job').textContent=(s.name?s.name+'\n':'')+(installing&&install.total?libraryWords.validating+' · '+install.done+' / '+install.total+' MiB':
   libraryWords[s.phase]||words[s.phase]||libraryWords.idle);
@@ -1096,6 +1116,26 @@ $('nx-send').addEventListener('click',async()=>{
 $('game-back').addEventListener('click',()=>{gameId='';armed='';render();});
 $('kind-update').addEventListener('click',()=>chooseKind('update'));$('kind-dlc').addEventListener('click',()=>chooseKind('dlc'));
 $('kind-save').addEventListener('click',()=>chooseKind('save'));
+$('kind-shaders').addEventListener('click',()=>chooseKind('shaders'));
+$('shaders-file').addEventListener('change',()=>{picked('shaders-picked','shaders-file');$('message').textContent='';});
+$('shaders-download').addEventListener('click',async()=>{
+ if(!gameId||saveDownloading)return;const id=gameId;saveDownloading=true;$('library-note').textContent='';$('message').textContent='';render();
+ try{
+  const blob=await(await api('/api/v1/library/'+id+'/shaders')).blob(),url=URL.createObjectURL(blob),link=document.createElement('a');
+  link.href=url;link.download=id.toUpperCase()+'-shaders.bin';document.body?.append(link);link.click();link.remove?.();
+  setTimeout(()=>URL.revokeObjectURL(url),60000);$('library-note').textContent=shaderWords.downloaded;
+ }catch(error){shaderError(error);}finally{saveDownloading=false;render();}
+});
+$('shaders-send').addEventListener('click',async()=>{
+ if(libraryBusy()||!gameId)return;const file=$('shaders-file').files[0];$('library-note').textContent='';$('message').textContent='';
+ if(!file){shaderError(Error('choose'));return;}
+ if(!/\.bin$/i.test(file.name)||await file.slice(0,8).text()!=='yuzucach'){shaderError(Error('shaders_file'));return;}
+ contentRunning=true;stopped=false;rates=[];const target=contentTarget();render();
+ try{await sendFile(file,file.name.toLowerCase(),target);$('library-note').textContent=shaderWords.loaded;$('shaders-file').value='';$('shaders-picked').textContent='';}
+ catch(error){shaderError(error);const s=state.content||{};
+  if(s.id&&s.error&&s.phase==='paused'&&s.tag===target.tag)try{await api(target.base+'/'+s.id,{method:'DELETE'});}catch{}
+ }finally{contentRunning=false;currentXHR=null;try{await refresh();}catch{}render();}
+});
 $('save-help-toggle').addEventListener('click',()=>showSaveHelp($('save-help').hidden,false));
 $('save-error-help').addEventListener('click',()=>showSaveHelp(true,true));
 $('save-file').addEventListener('change',()=>{picked('save-picked','save-file');clearSaveError();});

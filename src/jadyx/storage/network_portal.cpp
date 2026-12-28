@@ -824,6 +824,27 @@ struct NetworkPortal::Impl {
                 Reply(response, 200, {{"contents", std::move(list)}});
             } catch (...) { Reply(response, 500, {{"error", "library"}}); }
         });
+        // The shaders this console built for the game, as one file for another console of the player.
+        server->Get("/api/v1/library/([0-9a-f]{16})/shaders", [this](const auto& request, auto& response) {
+            std::uint64_t id{};
+            const auto game = request.matches[1].str();
+            if (!library.shaders_export || !ParseHex16(game, id) || !KnownGame(id)) { Reply(response, 404, {{"error", "game"}}); return; }
+            std::error_code ec;
+            const auto path = library.shaders_export(id);
+            const auto size = path.empty() ? 0 : std::filesystem::file_size(path, ec);
+            auto file = std::make_shared<std::ifstream>(path, std::ios::binary);
+            if (path.empty() || ec || !size || !*file) { Reply(response, 404, {{"error", "no_shaders"}}); return; }
+            response.set_header("Content-Disposition", "attachment; filename=\"" + game + "-shaders.bin\"");
+            response.set_header("Cache-Control", "no-store");
+            response.set_content_provider(static_cast<std::size_t>(size), "application/octet-stream",
+                [file](std::size_t offset, std::size_t length, httplib::DataSink& sink) {
+                    std::array<char, 65536> chunk;
+                    file->clear();
+                    file->seekg(static_cast<std::streamoff>(offset));
+                    file->read(chunk.data(), static_cast<std::streamsize>(std::min(length, chunk.size())));
+                    return file->gcount() > 0 && sink.write(chunk.data(), static_cast<std::size_t>(file->gcount()));
+                });
+        });
         // The save as a .zip. Not while it is being replaced or deleted from here: the files move.
         server->Get("/api/v1/library/([0-9a-f]{16})/save", [this](const auto& request, auto& response) {
             std::uint64_t id{};
@@ -1012,7 +1033,7 @@ struct NetworkPortal::Impl {
             std::string tag;
             if (valid && tagged) {
                 std::uint64_t id{};
-                if ((kind != "update" && kind != "dlc" && kind != "save") || !ParseHex16(application,id)) valid=false;
+                if ((kind != "update" && kind != "dlc" && kind != "save" && kind != "shaders") || !ParseHex16(application,id)) valid=false;
                 else if (!KnownGame(id)) { Reply(response,404,{{"error","game"}}); return; }
                 else if (kind == "save") {
                     // A save is an archive, and a small one: anything else is the wrong file.
@@ -1023,8 +1044,12 @@ struct NetworkPortal::Impl {
                     }
                     if (length > SaveUploadLimit) { Reply(response,413,{{"error","save_limit"}}); return; }
                 }
+                else if (kind == "shaders") {
+                    if (!name.ends_with(".bin")) { Reply(response,400,{{"error","shaders_file"}}); return; }
+                    if (length > SaveUploadLimit) { Reply(response,413,{{"error","shaders_file"}}); return; }
+                }
                 // A save is restored into the profile's storage, never kept on D:.
-                if (kind == "save" && destination == "developer") valid=false;
+                if ((kind == "save" || kind == "shaders") && destination == "developer") valid=false;
                 tag=kind+":"+application;
             }
             if (valid && !destination.empty() && destination != "internal" && destination != "developer") valid=false;

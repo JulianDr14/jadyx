@@ -68,6 +68,11 @@ bool SaveTag(const std::string& tag) {
     return tag.starts_with("save:");
 }
 
+/// One tagged "shaders:<application>" is a game's shader list.
+bool ShadersTag(const std::string& tag) {
+    return tag.starts_with("shaders:");
+}
+
 bool ValidName(const std::string& name, bool system_files = false, const std::string& tag = {}) {
     if (name.size() < 5 || name.size() > 200 || name.back() == ' ' || name.back() == '.') return false;
     for (const unsigned char c : name)
@@ -77,6 +82,7 @@ bool ValidName(const std::string& name, bool system_files = false, const std::st
     std::transform(lower.begin(), lower.end(), lower.begin(), [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
     const bool allowed = system_files ? lower.ends_with(".zip") || lower.ends_with(".nca") || lower=="prod.keys" || lower=="title.keys"
                          : SaveTag(tag) ? lower.ends_with(".zip") || lower.ends_with(".7z") || lower.ends_with(".rar")
+                         : ShadersTag(tag) ? lower.ends_with(".bin")
                                         : lower.ends_with(".nsp") || lower.ends_with(".xci") || lower.ends_with(".nro") ||
                                           lower.ends_with(".nsz") || lower.ends_with(".xcz") || lower.ends_with(".nca");
     if (!allowed) return false;

@@ -30,6 +30,7 @@ void LibraryTests(int port) {
             if (no_save) return "no_save";
             zip="PK"; return {};
         },
+        .shaders_export=[&](std::uint64_t) { return fixture/"shaders.bin"; },
     });
     Check(portal.Start("127.0.0.1",static_cast<unsigned short>(port)),"library listener");
     portal.SetUploadsAvailable(true);
@@ -113,6 +114,29 @@ void LibraryTests(int port) {
     no_save=true;
     Check(refused(client.Get("/api/v1/library/"+game+"/save",headers),404,"no_save"),"a game never saved");
 
+    // A shader list goes in as one .bin and comes back byte for byte, longer than one send chunk.
+    Check(refused(create("shaders",game,"list.zip"),400,"shaders_file"),"a shader list is a .bin");
+    Check(Status(create("shaders",game,"list.bin","4","developer"))==400,"a shader list never goes to D:");
+    Check(refused(create("shaders","0100000000020000","list.bin"),404,"game"),"a shader list targets a known game");
+    Check(Status(create("update",game,"list.bin"))==400,"an update is not a shader list");
+    const auto list_created=create("shaders",game,"list.bin");
+    Check(Status(list_created)==201,"shader upload created");
+    const auto list_url=list_created->get_header_value("Location");
+    Check(Status(client.Patch(list_url,patch,"yuzu","application/offset+octet-stream"))==204,"shader bytes");
+    Check(Status(client.Post(list_url+"/finish",headers))==204,"shader list ready");
+    Check(portal.FinalizeContent([&](const fs::path&,const std::string& tag,bool,std::stop_token) {
+        seen=tag; return std::string{"shaders_file"};
+    })=="shaders_file" && seen=="shaders:"+game,"the shader loader receives its tag");
+    Check(Status(client.Delete(list_url,headers))==204,"a refused shader list is discarded");
+    Check(Status(client.Get("/api/v1/library/"+game+"/shaders"))==401,"shader download requires the session");
+    Check(refused(client.Get("/api/v1/library/"+game+"/shaders",headers),404,"no_shaders"),"a game with no shader list");
+    std::string list(200001,'\0');
+    for (std::size_t i=0;i<list.size();++i) list[i]=static_cast<char>(i*31>>3);
+    { std::ofstream out(fixture/"shaders.bin",std::ios::binary);out.write(list.data(),static_cast<std::streamsize>(list.size())); }
+    const auto shaders=client.Get("/api/v1/library/"+game+"/shaders",headers);
+    Check(Status(shaders)==200 && shaders->body==list,"shader download");
+    Check(refused(client.Get("/api/v1/library/0100000000020000/shaders",headers),404,"game"),"unknown game has no shaders");
+
     // Deletions queue one job; uploads stay closed from the request until the job has run.
     Check(Status(client.Delete("/api/v1/library/0100000000020000",headers))==404,"unknown game cannot be deleted");
     Check(Status(client.Delete("/api/v1/library/"+game+"/content/abc",headers))==404,"malformed content id");
@@ -157,5 +181,5 @@ void LibraryTests(int port) {
     portal.Stop();
     }
     std::error_code ignored;fs::remove_all(fixture,ignored);
-    std::puts("PASS: library listing/cover/content views, update/save upload kind+game admission, save download, queued deletions and moves with their destination, upload exclusion (synthetic view)");
+    std::puts("PASS: library listing/cover/content views, update/save upload kind+game admission, save and shader list download, queued deletions and moves with their destination, upload exclusion (synthetic view)");
 }

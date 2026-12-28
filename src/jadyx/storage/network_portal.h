@@ -3,6 +3,7 @@
 #pragma once
 
 #include <chrono>
+#include <filesystem>
 #include <memory>
 #include <functional>
 #include <cstdint>
@@ -97,6 +98,8 @@ struct PortalLibrary {
     std::function<std::pair<std::uint64_t, std::uint64_t>()> progress;      ///< installed MiB, total MiB
     /// Zips the game's save into the string; returns an error word ("no_save" when there is none).
     std::function<std::string(std::uint64_t, std::string&)> save_export;
+    /// The game's shader list file, empty when it has none yet.
+    std::function<std::filesystem::path(std::uint64_t)> shaders_export;
 };
 
 struct PortalAmiiboFile {
