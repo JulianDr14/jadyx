@@ -714,6 +714,8 @@ enum class Text : std::uint16_t {
     UpscalingFsrSoft,
     PlayTimeTracking,
     PlayTimeTrackingHint,
+    UsbGames,
+    UsbGamesHint,
     PlayTimeUnderMinute,
     PlayTimeMinutes,
     PlayTimeHours,

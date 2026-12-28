@@ -37,7 +37,7 @@ constexpr bool NumericEditor(EditorPurpose purpose) {
 }
 
 struct SystemPage {
-    enum Row : std::size_t { UserName, InterfaceLanguage, GameLanguage, Region, ClockFormat, GameDate, DateYear, DateMonth, DateDay, SurroundSound, AdultMods, PerformanceStats, PulseSessions, PlayTime, OfflineMode, SaveBackup, MiiEditor, ClearCache, Updates, RowCount };
+    enum Row : std::size_t { UserName, InterfaceLanguage, GameLanguage, Region, ClockFormat, GameDate, DateYear, DateMonth, DateDay, SurroundSound, AdultMods, PerformanceStats, PulseSessions, PlayTime, OfflineMode, UsbGames, SaveBackup, MiiEditor, ClearCache, Updates, RowCount };
 
     bool updates_open{};
     /// Performance statistics' own rows (StatsRows), opened from its row.
@@ -200,6 +200,9 @@ inline SystemPageEffect HandleSystemInput(SystemPage& page, SystemInput input) {
     case Row::OfflineMode:
         settings.offline_mode = !settings.offline_mode;
         return SystemPageEffect::Changed;
+    case Row::UsbGames:
+        settings.find_usb_games = !settings.find_usb_games;
+        return SystemPageEffect::Changed;
     case Row::SaveBackup:
         // It needs a games folder on a drive; the hint says where to add one.
         if (page.save_targets.empty()) {
@@ -295,6 +298,7 @@ inline I18n::Text SystemRowTitle(SystemPage::Row row) {
     case SystemPage::PulseSessions:     return Text::PulseSessions;
     case SystemPage::PlayTime:          return Text::PlayTimeTracking;
     case SystemPage::OfflineMode:       return Text::OfflineMode;
+    case SystemPage::UsbGames:          return Text::UsbGames;
     case SystemPage::SaveBackup:        return Text::SaveBackup;
     case SystemPage::MiiEditor:         return Text::MiiEditor;
     default:                            return Text::ClearLibraryCache;
@@ -320,6 +324,7 @@ inline I18n::Text SystemRowHint(SystemPage::Row row) {
     case SystemPage::PulseSessions:     return Text::PulseSessionsHint;
     case SystemPage::PlayTime:          return Text::PlayTimeTrackingHint;
     case SystemPage::OfflineMode:       return Text::OfflineModeHint;
+    case SystemPage::UsbGames:          return Text::UsbGamesHint;
     case SystemPage::SaveBackup:        return Text::SaveBackupHint;
     case SystemPage::MiiEditor:         return Text::MiiEditorHint;
     default:                            return Text::ClearLibraryCacheHint;
@@ -371,6 +376,8 @@ inline std::wstring SystemRowValue(const SystemPage& page, SystemPage::Row row) 
         return std::wstring{I18n::Tr(settings.track_play_time ? Text::Yes : Text::No)};
     case SystemPage::OfflineMode:
         return std::wstring{I18n::Tr(settings.offline_mode ? Text::Yes : Text::No)};
+    case SystemPage::UsbGames:
+        return std::wstring{I18n::Tr(settings.find_usb_games ? Text::Yes : Text::No)};
     case SystemPage::SaveBackup: {
         if (page.save_backup.empty()) return std::wstring{I18n::Tr(Text::No)};
         for (const auto& target : page.save_targets)

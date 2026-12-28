@@ -148,7 +148,8 @@ void LibrarySession::StartScan(StorageFolder added) {
     names_cursor = fill_cursor = 0;
     metadata_worker.request_stop();
     canvas->InvalidateCovers();
-    std::packaged_task<LibraryScan(std::stop_token)> task{[&, added](std::stop_token stop) {
+    usb_games = system_page.settings.find_usb_games;
+    std::packaged_task<LibraryScan(std::stop_token)> task{[&, added, find_on_drives = usb_games](std::stop_token stop) {
         winrt::init_apartment(winrt::apartment_type::multi_threaded);
         struct Uninitialize { ~Uninitialize() { winrt::uninit_apartment(); } } guard;
         seed();
@@ -195,7 +196,7 @@ void LibrarySession::StartScan(StorageFolder added) {
         try {
             // A folder that already holds save copies (added again after a reinstall) keeps them.
             if (added) SaveBackup::AdoptIfItHasSaves(RememberGameFolder(added));
-            auto external = ScanExternalGameFolders(stop);
+            auto external = ScanExternalGameFolders(stop, find_on_drives);
             if (!external.error.empty()) {
                 if (!result.error.empty()) result.error += " | ";
                 result.error += external.error;
