@@ -237,9 +237,18 @@ void RasterizerD3D12::BindDrawState(const GraphicsPipeline& pipeline,
 
     // Emulated tessellation sets its own topologies (TessEmulation).
     const bool emulates_tess = pipeline.TessPlan().Active();
+    const D3D12_PRIMITIVE_TOPOLOGY_TYPE pso_topology = pipeline.TopologyType();
     const D3D12_PRIMITIVE_TOPOLOGY d3d_topology =
         emulates_tess ? command_state.topology
-                      : MaxwellToD3D12::PrimitiveTopology(topology, regs.patch_vertices);
+                      : MaxwellToD3D12::DrawTopology(pso_topology, topology, regs.patch_vertices);
+    if (!emulates_tess && MaxwellToD3D12::PrimitiveTopologyType(topology) != pso_topology &&
+        topology != Maxwell::PrimitiveTopology::Patches) [[unlikely]] {
+        // The draw is safe but wrong: it got a pipeline built for other primitives.
+        BUG_TRACK_KEY(UnsupportedState, pipeline.KeyHash(),
+                      "draw topology {} on a pipeline of topology type {}, VS {:016x}",
+                      static_cast<u32>(topology), static_cast<u32>(pso_topology),
+                      pipeline.Key().unique_hashes[1]);
+    }
     if (!command_state.valid || command_state.topology != d3d_topology) {
         cmd->IASetPrimitiveTopology(d3d_topology);
         command_state.topology = d3d_topology;
