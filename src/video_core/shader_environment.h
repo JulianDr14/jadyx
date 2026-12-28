@@ -15,6 +15,7 @@
 #include <span>
 #include <string>
 #include <type_traits>
+#include <unordered_set>
 #include "common/container/unordered_map.h"
 #include <vector>
 
@@ -22,6 +23,7 @@
 #include "common/polyfill_thread.h"
 #include "common/unique_function.h"
 #include "shader_recompiler/environment.h"
+#include "shader_recompiler/exception.h"
 #include "video_core/engines/maxwell_3d.h"
 
 namespace Tegra {
@@ -238,6 +240,13 @@ void SerializePipeline(const Key& key, const Envs& envs, const std::filesystem::
     SerializePipeline(std::span(reinterpret_cast<const char*>(&key), sizeof(key)), std::span(envs.data(), envs.size()), filename, cache_version);
 }
 
+/// An entry of the pipeline cache lacks something the recompiler reads now: an older version
+/// wrote it. The entry is of no use, and the game builds and stores its pipeline again.
+class StaleCacheEntry final : public Shader::LogicError {
+public:
+    using Shader::LogicError::LogicError;
+};
+
 struct PipelineImport {
     size_t found{}; ///< Whole entries in the imported file.
     size_t added{}; ///< The ones the cache did not have.
@@ -250,6 +259,13 @@ std::optional<PipelineImport> ImportPipelines(const std::filesystem::path& sourc
                                               const std::filesystem::path& target,
                                               u32 cache_version, size_t graphics_key_size,
                                               size_t compute_key_size);
+
+/// Rewrites a cache file without the entries that end at the offsets in `ends` (where the stream
+/// is once LoadPipelines' callbacks have read the key). Returns how many went; on a disk error
+/// the file stays as it was.
+size_t RemovePipelines(const std::filesystem::path& filename, u32 cache_version,
+                       const std::unordered_set<u64>& ends, size_t graphics_key_size,
+                       size_t compute_key_size);
 
 void LoadPipelines(std::stop_token stop_loading, const std::filesystem::path& filename, u32 expected_cache_version,
     Common::UniqueFunction<void, std::ifstream&, FileEnvironment> load_compute,
