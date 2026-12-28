@@ -162,6 +162,33 @@ int main(int argc, char** argv) {
         CHECK(Length(s.gyro) < 1e-5f);
     }
 
+    // A stick that turns it: held right it keeps turning right, flat, and stays there once let go.
+    {
+        MotionEmu emu;
+        emu.SetMode(MotionMode::On);
+        float turned_z = 0.0f;
+        MotionSample s;
+        for (int i = 0; i < 125; ++i) {
+            s = emu.StepStickTurn(Dt, 1.0f, 0.0f, false);
+            turned_z += s.gyro.z * 2.0f * Pi * Dt;
+        }
+        CHECK(Near(turned_z, -0.5f * MotionEmu::StickTurnRadians, 1e-2f));
+        CHECK(Near(s.accel.z, -1.0f, 1e-4f) && s.orientation.Rotate({0, 1, 0}).x > 0.5f);
+        s = emu.StepStickTurn(Dt, 0.0f, 0.0f, false);
+        CHECK(Length(s.gyro) < 1e-3f && s.orientation.Rotate({0, 1, 0}).x > 0.5f);
+        // Half the stick is a quarter of the speed; up lifts the front edge, never past the limit.
+        s = emu.StepStickTurn(Dt, 0.5f, 0.0f, false);
+        CHECK(Near(s.gyro.z * 2.0f * Pi, -0.25f * MotionEmu::StickTurnRadians, 0.05f));
+        s = emu.StepStickTurn(Dt, 0.0f, 1.0f, false);
+        CHECK(s.gyro.x > 0.0f && s.orientation.Rotate({0, 1, 0}).z > 0.0f);
+        for (int i = 0; i < 500; ++i) s = emu.StepStickTurn(Dt, 0.0f, 1.0f, false);
+        CHECK(Near(std::asin(s.orientation.Rotate({0, 1, 0}).z), MotionEmu::MaxMousePitchRadians, 1e-3f));
+        // Off: flat and still.
+        emu.SetMode(MotionMode::Off);
+        s = emu.StepStickTurn(Dt, 1.0f, 1.0f, false);
+        CHECK(Length(s.gyro) < 1e-5f && Near(s.accel.z, -1.0f, 1e-5f));
+    }
+
     // Shake: the shake button swings the accelerometer past 1 g; it dies out after the release.
     {
         MotionEmu emu;

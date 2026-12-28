@@ -253,7 +253,7 @@ int main() {
         // The emulated gyro is the game's own, yes or no; its source and shake button are
         // Settings'; the on-screen controller always, while moving or not at all.
         open(GameMenu::GyroPage);
-        check(game.PageTitle() == L"Giroscopio" && game.Rows().size() == 4);
+        check(game.PageTitle() == L"Giroscopio" && game.Rows().size() == 5);
         check(row(GameMenu::Motion).value == L"No" && !row(GameMenu::Motion).detail.empty());
         check(game.Apply(MenuAction::Right) == GameMenuResult::MotionChanged &&
               game.Settings().motion == MotionMode::On);
@@ -265,6 +265,10 @@ int main() {
         check(game.Apply(MenuAction::Right) == GameMenuResult::MouseUseChanged &&
               game.Settings().motion_source == MotionSource::LeftStick &&
               row(GameMenu::GyroSource).value == L"Stick izquierdo");
+        // What the stick does is the game's own: leans it, or turns it for a cursor.
+        check(row(GameMenu::GyroStick).value == L"Lo inclina");
+        check(game.Apply(MenuAction::Right) == GameMenuResult::MotionChanged &&
+              game.Settings().motion_stick == MotionStickMode::Turn && row(GameMenu::GyroStick).value == L"Lo gira");
         check(row(GameMenu::GyroShake).value == L"Pulsar el stick del giroscopio");
         check(game.Apply(MenuAction::Right) == GameMenuResult::GyroControlsChanged &&
               game.Settings().motion_shake == MotionShakeButton::LB && row(GameMenu::GyroShake).value == L"LB");
@@ -330,7 +334,7 @@ int main() {
         open(GameMenu::GyroPage);
         check(row(GameMenu::GyroSource).value == L"Servidor DSU");
         check(game.Apply(MenuAction::Right) == GameMenuResult::MouseUseChanged &&
-              game.Settings().motion_source == MotionSource::RightStick && game.Rows().size() == 4);
+              game.Settings().motion_source == MotionSource::RightStick && game.Rows().size() == 5);
         check(row(GameMenu::MotionView).value == L"Siempre");
         check(game.Apply(MenuAction::Right) == GameMenuResult::MotionChanged &&
               game.Settings().motion_view == MotionViewMode::Moving);

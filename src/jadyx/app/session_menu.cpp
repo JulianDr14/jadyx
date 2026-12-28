@@ -217,7 +217,7 @@ void SessionMenu::Open() {
                                   LoadGameGraphics(program_id),
                                   tools && MemoryEdit::CanSearchGuest(system),
                                   options.right_stick, input.GameRightStickSettings(),
-                                  program_id != 0 && !mii_editor, game_motion.mode, game_motion.view,
+                                  program_id != 0 && !mii_editor, game_motion.mode, game_motion.view, game_motion.stick,
                                   config.glitch_hunt_menu, glitch_toggles,
                                   config.geo_hunt && VideoCommon::GeoHunt::Enabled(),
                                   config.pso_menu,
@@ -689,11 +689,13 @@ void SessionMenu::ApplyChoice(GameMenuResult result) {
     }
     if (result == GameMenuResult::MotionChanged ||
         (result == GameMenuResult::MouseUseChanged && menu->Settings().motion != input.Motion().mode)) {
-        const GameMotion motion{menu->Settings().motion, menu->Settings().motion_view};
+        const GameMotion motion{menu->Settings().motion, menu->Settings().motion_view,
+                                menu->Settings().motion_stick};
         if (!SaveGameMotion(program_id, motion)) WriteDiag("menu: motion settings could not be saved");
         input.SetMotion(motion);
         WriteDiag("menu: motion mode " + std::to_string(static_cast<int>(motion.mode)) + ", view " +
-                  std::to_string(static_cast<int>(motion.view)));
+                  std::to_string(static_cast<int>(motion.view)) + ", stick " +
+                  std::to_string(static_cast<int>(motion.stick)));
     }
     if (result == GameMenuResult::GyroControlsChanged || result == GameMenuResult::MouseUseChanged) {
         ControllerOptions options = input.Options();

@@ -111,6 +111,7 @@ bool SaveGameRumble(u64 program_id, const GameRumble& game);
 struct GameMotion {
     MotionMode mode{MotionMode::Off};
     MotionViewMode view{MotionViewMode::Always};
+    MotionStickMode stick{MotionStickMode::Lean};
 };
 GameMotion LoadGameMotion(u64 program_id);
 bool SaveGameMotion(u64 program_id, const GameMotion& motion);

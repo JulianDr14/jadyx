@@ -136,6 +136,7 @@ struct GameMenuSettings {
     /// `right_stick_per_game`: they are always a game's own).
     MotionMode motion{MotionMode::Off};
     MotionViewMode motion_view{MotionViewMode::Always};
+    MotionStickMode motion_stick{MotionStickMode::Lean};
     /// Opt-in diagnostic package ("glitch_hunt_menu=1"): the geometry glitch hunt page.
     bool glitch_hunt{};
     GlitchToggles glitch{};
@@ -250,7 +251,7 @@ public:
         GlitchPage, GlitchCapture, GlitchA2cShader, GlitchPreciseWrites, GlitchArrayOwnMemory,
         GlitchArrayRewrite,
         GeoMark, GeoOobFix, PsoBoost, Chat, GfxFixedCoreMap, Motion, MotionView,
-        GyroSource, GyroShake, Rumble, RumbleStrength, GfxAstcArrayCap,
+        GyroSource, GyroStick, GyroShake, Rumble, RumbleStrength, GfxAstcArrayCap,
         /// The controller page's entries into its own pages, and the Mouse page's first row.
         RightStickPage, MousePage, RumblePage, GyroPage, MouseUseRow,
         /// The Graphics page's entries into its sections (graphics_page.h).
@@ -534,7 +535,8 @@ private:
     void UpdateGyroItems() {
         // A DSU pad moves it by itself: no button shakes it; which pad does shows instead.
         if (settings.motion_source == MotionSource::Phone) gyro_page = {Motion, GyroSource, GyroDsuPad};
-        else gyro_page = {Motion, GyroSource, GyroShake};
+        else if (settings.motion_source == MotionSource::Mouse) gyro_page = {Motion, GyroSource, GyroShake};
+        else gyro_page = {Motion, GyroSource, GyroStick, GyroShake};
         if (settings.motion_source == MotionSource::Mouse) gyro_page.push_back(RStickMouseSensitivity);
         gyro_page.push_back(MotionView);
         if (page == Page::Gyro) selected = std::min(selected, gyro_page.size() - 1);
@@ -846,6 +848,11 @@ private:
                 detail = Tr(Text::MouseNotConnected);
             return {Tr(Text::GyroStickRow), GyroSourceText(settings.motion_source), Choice, detail};
         }
+        case GyroStick: {
+            const bool turn = settings.motion_stick == MotionStickMode::Turn;
+            return {Tr(Text::GyroStickModeRow), Tr(turn ? Text::GyroStickTurn : Text::GyroStickLean), Choice,
+                    Tr(turn ? Text::GyroStickTurnHint : Text::GyroStickLeanHint)};
+        }
         case GyroShake:
             return {Tr(Text::GyroShakeRow), GyroShakeText(settings.motion_shake, settings.motion_source), Choice,
                     Tr(Text::GyroShakeHint)};
@@ -1058,6 +1065,9 @@ private:
             else pad.player = 0;
             return GameMenuResult::DsuAssignChanged;
         }
+        case GyroStick:
+            settings.motion_stick = StepEnum(settings.motion_stick, MotionStickModeCount, back);
+            return GameMenuResult::MotionChanged;
         case GyroShake:
             settings.motion_shake = StepEnum(settings.motion_shake, MotionShakeButtonCount, back);
             return GameMenuResult::GyroControlsChanged;
