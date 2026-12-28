@@ -3885,8 +3885,16 @@ void TextureCache<P>::BindRenderTarget(ImageViewId* old_id, ImageViewId new_id) 
     if (new_id) {
         const ImageViewBase& old_view = slot_image_views[new_id];
         if (True(old_view.flags & ImageViewFlagBits::PreemtiveDownload)) {
-            const PendingDownload new_download{true, 0, old_view.image_id};
-            uncommitted_downloads.emplace_back(new_download);
+            // Once per batch: the copy is recorded at commit, after the last draw. A game that
+            // renders the faces of a cube array binds a view of the same image for each one.
+            const bool pending = std::ranges::any_of(
+                uncommitted_downloads, [&old_view](const PendingDownload& download) {
+                    return download.is_swizzle && download.object_id == old_view.image_id;
+                });
+            if (!pending) {
+                const PendingDownload new_download{true, 0, old_view.image_id};
+                uncommitted_downloads.emplace_back(new_download);
+            }
         }
     }
     *old_id = new_id;
