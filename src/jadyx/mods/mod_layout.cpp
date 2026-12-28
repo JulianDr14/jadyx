@@ -206,6 +206,61 @@ bool IsDocument(std::string_view name) {
                        [&](std::string_view document) { return SameName(extension, document); });
 }
 
+/// Saves with no save_data/ folder around them, known by their files: any .sav, or the .dat names
+/// of a game that has none. The folder holding them is the save's root, unless it is one of the
+/// save's slots (slot_00/, 0/), which sit in the root. A slot's files without its folder say
+/// nothing of where they go and are left out. All that is under the root belongs to the save,
+/// pictures too, but the documents beside its files.
+class SavePlacer {
+public:
+    explicit SavePlacer(const std::vector<ArchiveItem>& items) {
+        std::set<std::string> slots; ///< Folders with a slot's caption, lower-cased.
+        for (const auto& item : items) {
+            const auto steps = Steps(item.path);
+            if (SameName(steps.back(), "caption.sav") || SameName(steps.back(), "caption.jpg"))
+                slots.insert(Lowered(Join(steps, 0, steps.size() - 1)));
+        }
+        for (const auto& item : items) {
+            if (!SafeRelativePath(item.path)) continue;
+            const auto steps = Steps(item.path);
+            if (!IsSaveFile(steps.back())) continue;
+            std::size_t folder = steps.size() - 1;
+            const bool captioned = slots.contains(Lowered(Join(steps, 0, folder)));
+            const auto name = folder > 0 ? steps[folder - 1] : std::string_view{};
+            if (IsNumbered(name, "slot_", 2) || (captioned && IsNumbered(name, "", 1))) --folder;
+            else if (captioned) continue;
+            roots.insert(Join(steps, 0, folder));
+        }
+    }
+
+    std::optional<Placement> operator()(const std::vector<std::string_view>& steps) const {
+        if (steps.back().starts_with('.')) return std::nullopt; // what a Mac leaves in archives
+        for (std::size_t i = 0; i < steps.size(); ++i) {
+            auto root = Join(steps, 0, i);
+            if (!roots.contains(root)) continue;
+            if (i + 1 == steps.size() && IsDocument(steps.back())) return std::nullopt;
+            return Placement{std::move(root), Join(steps, i, steps.size()), 0, false, true};
+        }
+        return std::nullopt;
+    }
+
+private:
+    /// `prefix` and then exactly `digits` digits.
+    static bool IsNumbered(std::string_view name, std::string_view prefix, std::size_t digits) {
+        return name.size() == prefix.size() + digits && SameName(name.substr(0, prefix.size()), prefix) &&
+               std::all_of(name.begin() + static_cast<std::ptrdiff_t>(prefix.size()), name.end(),
+                           [](char c) { return c >= '0' && c <= '9'; });
+    }
+
+    static bool IsSaveFile(std::string_view name) {
+        if (name.starts_with('.')) return false;
+        return SameName(Extension(name), ".sav") || SameName(name, "userdata.dat") ||
+               (SameName(Extension(name), ".dat") && IsNumbered(Stem(name), "sg", 2));
+    }
+
+    std::set<std::string> roots;
+};
+
 /// The folders right under `root` (a "" root is the top) and whether files other than documents
 /// sit in `root` itself.
 struct Level {
@@ -449,6 +504,7 @@ LayoutPlan PlanLayout(const std::vector<ArchiveItem>& items, std::string_view ti
         auto result = plan(ArcropolisPlacer{items, title_id, archive_name});
         if (result.candidates.empty()) result = plan(PlaceLoose);
         if (result.candidates.empty()) result = plan(PlaceSave);
+        if (result.candidates.empty()) result = plan(SavePlacer{items});
         return result; // The game has no other files loose in its RomFS.
     }
     if (std::any_of(items.begin(), items.end(), [](const ArchiveItem& item) {
@@ -490,7 +546,12 @@ LayoutPlan PlanLayout(const std::vector<ArchiveItem>& items, std::string_view ti
             paths.push_back(item.path);
             sizes[item.path] = item.size;
         }
-        for (auto& [root, files] : BareRomFs(paths, romfs_top)) {
+        auto bare = BareRomFs(paths, romfs_top);
+        // Files in the game's own folders are a mod for certain; a mod guessed from the archive's
+        // shape is not, so files known to be a save go first.
+        if (romfs_top.empty() || bare.empty()) result = plan(SavePlacer{items});
+        if (!result.candidates.empty()) return result;
+        for (auto& [root, files] : bare) {
             ModCandidate candidate;
             candidate.root = root;
             candidate.name = CandidateName(root, archive_name);
