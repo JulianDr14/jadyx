@@ -248,8 +248,6 @@ const Catalog FrenchCatalog = MakeCatalog({
     {Text::MenuPsoBoostDetail, L"Accélère la création d'un shader que le jeu attend : comparez les saccades avec et sans"},
     {Text::MenuPsoBoostAbove, L"Haute"},
     {Text::MenuPsoBoostHighest, L"Maximale"},
-    {Text::MenuGpuValidation, L"Validation GPU"},
-    {Text::MenuGpuValidationDetail, L"Valide chaque commande GPU à partir de maintenant (très lent) : activez-la juste avant la scène à vérifier"},
     {Text::MenuFullScreen, L"Plein écran"},
     {Text::MenuBackToHome, L"Retour à l'accueil"},
     {Text::Options, L"Options"},

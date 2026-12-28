@@ -66,16 +66,8 @@ void CheckRemovedAfterDescriptor(ID3D12Device* device, Describe&& describe) {
 /// and no public document lists the rest of its caps, so the constructor logs everything the
 /// renderer will later depend on (LogCapabilities). That report is the ground truth for the backend.
 /// Enables GPU-based validation along with the debug layer (renderer_debug) for devices created
-/// from now on. PC only. `deferred` ("debug_layer=gbv_menu"): shaders stay unpatched, so the game
-/// runs near debug-layer speed, until ArmGpuBasedValidation(true).
-void SetGpuBasedValidation(bool enabled, bool deferred = false);
-/// Deferred GPU-based validation only: every command list recorded from the next one on is
-/// validated in full (true) or unpatched again (false). Does nothing without it.
-void ArmGpuBasedValidation(bool armed);
-[[nodiscard]] bool GpuBasedValidationDeferred();
-[[nodiscard]] bool GpuBasedValidationArmed();
-/// Applies the armed mode of deferred GPU-based validation to list; call after each Reset.
-void ApplyGpuBasedValidation(ID3D12GraphicsCommandList* list);
+/// from now on. PC only.
+void SetGpuBasedValidation(bool enabled);
 
 /// Enables DRED auto-breadcrumbs and page-fault tracking for subsequently created devices.
 /// Disabled by default because both facilities add measurable runtime overhead; use boot.cfg
@@ -93,21 +85,6 @@ u64 TraceGpuDetail(std::string_view description);
 /// DRED keeps no breadcrumbs on the console. A finish marker waits for the work before it, which
 /// costs GPU overlap, so this is diagnostic only.
 void SetGpuBreadcrumbsEnabled(bool enabled);
-/// boot.cfg "hang_draw=<VS hex>:<indices>": the draw a GPU hang report named. Its guest vertex
-/// positions are logged the first times it is recorded, and with "hang_skip=1" it is not drawn,
-/// to confirm it is the one that hangs. Diagnostic only.
-struct HangDraw {
-    u64 vertex_shader{};
-    u32 indices{};
-    bool skip{};
-};
-void SetHangDraw(u64 vertex_shader, u32 indices, bool skip);
-/// boot.cfg "copy_split_kib=N": buffer copies larger than N KiB are recorded as N KiB pieces.
-/// "hang_copy_skip=<bytes>": buffer copies of exactly that size are not recorded. Diagnostic.
-void SetUploadCopyProbe(u32 split_kib, u64 skip_bytes);
-u64 CopySplitBytes();
-u64 HangCopySkip();
-const HangDraw& GetHangDraw();
 /// The breadcrumb buffer's address, 0 without breadcrumbs.
 D3D12_GPU_VIRTUAL_ADDRESS GpuBreadcrumbAddress();
 void WriteGpuBreadcrumb(ID3D12GraphicsCommandList* list, D3D12_GPU_VIRTUAL_ADDRESS address,

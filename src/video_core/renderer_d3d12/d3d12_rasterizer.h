@@ -63,10 +63,6 @@ private:
     DrawHunt& draw_hunt; ///< constructed after this; only used once the rasterizer runs
 };
 
-/// Hang A/B ("stencil_split=0"): two-sided stencil draws once, with the front state.
-void SetStencilFaceSplits(bool enabled);
-[[nodiscard]] bool StencilFaceSplitsEnabled() noexcept;
-
 class RasterizerD3D12 final : public VideoCore::RasterizerInterface,
                               protected VideoCommon::ChannelSetupCaches<VideoCommon::ChannelInfo> {
 public:
@@ -289,8 +285,7 @@ private:
     void DrawStencilFaces(GraphicsPipeline& pipeline, Maxwell::PrimitiveTopology topology,
                           Draw&& draw) {
         const auto& regs = maxwell3d->regs;
-        if (!StencilFaceSplitsEnabled() || regs.stencil_enable == 0 ||
-            regs.stencil_two_side_enable == 0 ||
+        if (regs.stencil_enable == 0 || regs.stencil_two_side_enable == 0 ||
             (regs.stencil_front_ref == regs.stencil_back_ref &&
              static_cast<u8>(regs.stencil_front_func_mask) ==
                  static_cast<u8>(regs.stencil_back_func_mask) &&
@@ -333,11 +328,6 @@ private:
     /// BindDrawState bound.
     /// Capture slots of an instance of the current indexed draw: its largest index plus one.
     [[nodiscard]] u32 TessIndexSlots() const;
-    /// boot.cfg hang_draw: whether this draw is the one a hang report named.
-    [[nodiscard]] bool IsHangDraw(const GraphicsPipeline& pipeline, const DrawParams& params) const;
-    /// Logs the guest positions the hang draw reads: count, non-finite and huge values, bounds.
-    void DumpHangDraw(const DrawParams& params);
-    u32 hang_draw_dumps{};
     void RecordTessellatedDraw(GraphicsPipeline& pipeline, const PipelineBindings& bindings,
                                const DrawParams& params);
     /// The guest root arguments of the draw, as compute ones, for its control shader.

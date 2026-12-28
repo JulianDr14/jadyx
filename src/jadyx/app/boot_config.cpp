@@ -11,7 +11,6 @@
 #include <string_view>
 #include <utility>
 #include <vector>
-#include <fmt/format.h>
 
 #include "common/page_table.h"
 #include "common/pulse_diagnostics.h"
@@ -342,68 +341,6 @@ void ParseBootConfigFile(const std::string& install_path, BootConfig& config) {
                 } else {
                     WriteDiag("boot.cfg: invalid guest_clock_scale (50-100), ignored");
                 }
-                continue;
-            }
-            if (line.starts_with("hang_draw=")) {
-                const std::string value = line.substr(10);
-                const size_t colon = value.find(':');
-                try {
-                    config.hang_draw_vs = std::stoull(value.substr(0, colon), nullptr, 16);
-                    config.hang_draw_indices =
-                        colon == std::string::npos
-                            ? 0
-                            : static_cast<u32>(std::stoul(value.substr(colon + 1)));
-                    WriteDiag(fmt::format("boot.cfg: hang draw VS {:016x} with {} indices",
-                                          config.hang_draw_vs, config.hang_draw_indices));
-                } catch (const std::exception&) {
-                    WriteDiag("boot.cfg: hang_draw needs <VS hex>:<indices>");
-                }
-                continue;
-            }
-            if (line.starts_with("copy_split_kib=")) {
-                config.copy_split_kib =
-                    static_cast<u32>(std::strtoul(line.c_str() + 15, nullptr, 10));
-                WriteDiag(fmt::format("boot.cfg: buffer copies split in {} KiB pieces",
-                                      config.copy_split_kib));
-                continue;
-            }
-            if (line.starts_with("hang_copy_skip=")) {
-                config.hang_copy_skip = std::strtoull(line.c_str() + 15, nullptr, 10);
-                WriteDiag(fmt::format("boot.cfg: buffer copies of {} bytes skipped",
-                                      config.hang_copy_skip));
-                continue;
-            }
-            if (line == "depth_color_copy=direct") {
-                config.depth_color_copy_mode = 1;
-                WriteDiag("boot.cfg: depth/color image copies go direct (no buffer)");
-                continue;
-            }
-            if (line == "depth_color_copy=skip_in" || line == "depth_color_copy=skip_out" ||
-                line == "depth_color_copy=skip") {
-                config.depth_color_copy_mode = line == "depth_color_copy=skip_in"    ? 2
-                                               : line == "depth_color_copy=skip_out" ? 3
-                                                                                     : 4;
-                WriteDiag("boot.cfg: " + line + " (depth/color copies left out, hang A/B)");
-                continue;
-            }
-            if (line == "placed_rt=0") {
-                config.placed_render_targets = false;
-                WriteDiag("boot.cfg: render targets and depth buffers committed (no shared heaps)");
-                continue;
-            }
-            if (line == "heap_check=1") {
-                config.heap_check = true;
-                WriteDiag("boot.cfg: texture heap ranges checked for overlaps");
-                continue;
-            }
-            if (line == "stencil_split=0") {
-                config.stencil_face_splits = false;
-                WriteDiag("boot.cfg: stencil face splits off (front stencil state only)");
-                continue;
-            }
-            if (line == "hang_skip=1") {
-                config.hang_skip = true;
-                WriteDiag("boot.cfg: the hang draw is skipped");
                 continue;
             }
             if (line.starts_with("gpu_capture_frames=")) {
@@ -1001,14 +938,10 @@ void ParseBootConfigFile(const std::string& install_path, BootConfig& config) {
             } else if (line == "force_swap_interval=1") {
                 config.force_swap_interval_one = true;
                 WriteDiag("boot.cfg: forcing guest swap intervals above one to one");
-            } else if (line == "debug_layer=1" || line == "debug_layer=gbv" ||
-                       line == "debug_layer=gbv_menu") {
+            } else if (line == "debug_layer=1" || line == "debug_layer=gbv") {
                 config.debug_layer = true;
-                config.gpu_validation_menu = line == "debug_layer=gbv_menu";
-                config.gpu_validation = line == "debug_layer=gbv" || config.gpu_validation_menu;
-                WriteDiag(config.gpu_validation_menu
-                              ? "boot.cfg: D3D12 debug layer, GPU-based validation armed from the menu"
-                          : config.gpu_validation
+                config.gpu_validation = line == "debug_layer=gbv";
+                WriteDiag(config.gpu_validation
                               ? "boot.cfg: D3D12 debug layer with GPU-based validation"
                               : "boot.cfg: D3D12 debug layer");
             } else if (line == "material_gpu_probe=1") {

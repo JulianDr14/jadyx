@@ -325,8 +325,6 @@ void ApplyBootConfig(const BootConfig& config, const BootSurface& surface, bool 
         u64{config.texture_cap_line_mib.value_or(config.guest_swap_watch_mib + 256)} << 20);
     D3D12::SetHeapCompaction(u64{config.heap_compaction_mib} << 20);
     D3D12::SetSmallTextureAlignment(config.small_textures);
-    D3D12::SetPlacedRenderTargets(config.placed_render_targets);
-    D3D12::SetHeapCheck(config.heap_check);
     D3D12::SetSpareHeaps(config.spare_heaps);
     D3D12::SetGpuUnswizzle(config.gpu_unswizzle);
     D3D12::MemoryReserve::Configure(u64{config.oom_reserve_mib} << 20);
@@ -364,13 +362,9 @@ void ApplyBootConfig(const BootConfig& config, const BootSurface& surface, bool 
     D3D12::SetDxilDiskCacheEnabled(config.dxil_cache);
     D3D12::SetAstcGpuSync(config.astc_sync);
     D3D12::SetAstcGpuFresh(config.astc_fresh);
-    D3D12::SetDepthColorCopyMode(config.depth_color_copy_mode);
-    D3D12::SetStencilFaceSplits(config.stencil_face_splits);
     D3D12::SetDescriptorRemovalChecks(config.descriptor_checks);
     D3D12::SetDredEnabled(config.dred);
     D3D12::SetGpuBreadcrumbsEnabled(config.gpu_breadcrumbs);
-    D3D12::SetHangDraw(config.hang_draw_vs, config.hang_draw_indices, config.hang_skip);
-    D3D12::SetUploadCopyProbe(config.copy_split_kib, config.hang_copy_skip);
     D3D12::SetCloseProbeEnabled(config.close_probe);
     D3D12::SetPipelineEviction(config.pso_eviction);
     D3D12::SetPipelinePrewarm(config.pso_prewarm);
@@ -469,7 +463,7 @@ void ApplyBootConfig(const BootConfig& config, const BootSurface& surface, bool 
     D3D12::SetLocalMemoryPrivateWords(config.scratch_private);
     if (config.debug_layer) {
         Settings::values.renderer_debug = true;
-        D3D12::SetGpuBasedValidation(config.gpu_validation, config.gpu_validation_menu);
+        D3D12::SetGpuBasedValidation(config.gpu_validation);
         WriteDiag("step: D3D12 debug layer requested");
     }
     WriteDiag(std::string("step: audio ") + (config.null_audio ? "timed Null" : "XAudio2"));

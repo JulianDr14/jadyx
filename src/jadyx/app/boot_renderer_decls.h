@@ -56,8 +56,6 @@ void SetHeapCompaction(u64 bytes_per_frame); // d3d12_texture_cache.h
 void SetArrayOwnMemory(bool enabled); // d3d12_texture_cache.h
 void SetArrayRewrite(bool enabled); // d3d12_texture_cache.h
 void SetSmallTextureAlignment(bool enabled); // d3d12_resource_allocator.h
-void SetPlacedRenderTargets(bool enabled);   // d3d12_resource_allocator.h
-void SetHeapCheck(bool enabled);             // d3d12_resource_allocator.h
 void SetSpareHeaps(bool enabled); // d3d12_resource_allocator.h
 void SetPsoBlobs(bool enabled); // d3d12_pso_blob_cache.h
 void SetCachedStaging(bool enabled); // d3d12_staging_buffer_pool.h
@@ -72,16 +70,9 @@ void SetForceMinMaxFilter(bool enabled); // d3d12_texture_cache.h
 void SetSkipMinMaxFilter(bool enabled); // d3d12_texture_cache.h
 void SetEmulateMinMaxFilter(bool enabled); // d3d12_texture_cache.h
 void SetAstcGpuFresh(bool enabled); // d3d12_texture_cache.h
-void SetDepthColorCopyMode(u32 mode);       // d3d12_texture_cache.h
-void SetStencilFaceSplits(bool enabled);    // d3d12_rasterizer.h
-void SetGpuBasedValidation(bool enabled, bool deferred);         // d3d12_device.h
-void ArmGpuBasedValidation(bool armed);                         // d3d12_device.h
-bool GpuBasedValidationDeferred();                              // d3d12_device.h
-bool GpuBasedValidationArmed();                                 // d3d12_device.h
+void SetGpuBasedValidation(bool enabled); // d3d12_device.h
 void SetDredEnabled(bool enabled);         // d3d12_device.h
 void SetGpuBreadcrumbsEnabled(bool enabled); // d3d12_device.h
-void SetHangDraw(u64 vertex_shader, u32 indices, bool skip); // d3d12_device.h
-void SetUploadCopyProbe(u32 split_kib, u64 skip_bytes);      // d3d12_device.h
 void SetCloseProbeEnabled(bool enabled);     // d3d12_device.h
 void SetPresentQueue(bool enabled);          // d3d12_device.h
 enum class BorderColorMode : u8; // d3d12_render_corrections.h: Exact, Steps8, BlackWhite
