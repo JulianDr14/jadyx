@@ -460,6 +460,11 @@ public:
         return vertex_layout.get();
     }
 
+    /// The topology type of the PSO. Draws take their topology from it (DrawTopology).
+    [[nodiscard]] D3D12_PRIMITIVE_TOPOLOGY_TYPE TopologyType() const noexcept {
+        return topology_type;
+    }
+
     [[nodiscard]] const TessEmulationPlan& TessPlan() const noexcept {
         return tess_plan;
     }
@@ -632,6 +637,7 @@ private:
     const PipelineLayout& layout;
     const u32 lower_noperspective_mask;
     const TessEmulationPlan tess_plan;
+    const D3D12_PRIMITIVE_TOPOLOGY_TYPE topology_type;
     /// Host placement of the vertex attributes; null when every slot is fetched in place.
     std::unique_ptr<const VertexLayout> vertex_layout;
     FragmentHelpers fragment_helpers{};

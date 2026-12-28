@@ -668,6 +668,33 @@ BlendConstantPlan PlanBlendConstants(const FixedPipelineState& state) {
     return plan;
 }
 
+namespace {
+/// The one decision on the topology type of a pipeline: its PSO and its draws both use it.
+D3D12_PRIMITIVE_TOPOLOGY_TYPE ResolveTopologyType(
+    const GraphicsPipelineCacheKey& key, const TessEmulationPlan& tess_plan,
+    const std::array<const Shader::Info*, GraphicsPipeline::NUM_STAGES>& infos) {
+    if (tess_plan.Active()) {
+        // The tessellator's index list: segments for isolines, triangles otherwise.
+        return tess_plan.domain == static_cast<u32>(Shader::TessPrimitive::Isolines)
+                   ? D3D12_PRIMITIVE_TOPOLOGY_TYPE_LINE
+                   : D3D12_PRIMITIVE_TOPOLOGY_TYPE_TRIANGLE;
+    }
+    if (infos[1] != nullptr || infos[2] != nullptr) {
+        return D3D12_PRIMITIVE_TOPOLOGY_TYPE_PATCH;
+    }
+    const auto type = MaxwellToD3D12::PrimitiveTopologyType(key.state.topology);
+    if (type != D3D12_PRIMITIVE_TOPOLOGY_TYPE_PATCH) {
+        return type;
+    }
+    // D3D12 has no patches without a hull shader; points, as in Vulkan.
+    BUG_TRACK(UnsupportedState, "patch topology without tessellation drawn as points");
+    const Common::BugTracker::TapMute bug_tracker_mute;
+    LOG_WARNING(Render, "D3D12: patch topology without tessellation, using points (VS {:016x})",
+                key.unique_hashes[1]);
+    return D3D12_PRIMITIVE_TOPOLOGY_TYPE_POINT;
+}
+} // Anonymous namespace
+
 GraphicsPipeline::GraphicsPipeline(const Device& device_,
                                    const TextureCacheRuntime& texture_runtime_,
                                    VideoCore::ShaderNotify* shader_notify,
@@ -680,7 +707,7 @@ GraphicsPipeline::GraphicsPipeline(const Device& device_,
                                    const TessEmulationPlan& tess_plan_)
     : device{device_}, texture_runtime{texture_runtime_}, key{key_}, key_hash{key_.Hash()},
       layout{layout_}, lower_noperspective_mask{lower_noperspective_mask_}, tess_plan{tess_plan_},
-      pso_cache{pso_cache_},
+      topology_type{ResolveTopologyType(key, tess_plan, infos)}, pso_cache{pso_cache_},
       from_disk{worker_thread == nullptr} {
     u8 valid_targets{};
     for (size_t index = 0; index < key.state.color_formats.size(); ++index) {
@@ -1706,22 +1733,7 @@ D3D12_GRAPHICS_PIPELINE_STATE_DESC GraphicsPipeline::Describe(
     }
     desc.IBStripCutValue = static_cast<D3D12_INDEX_BUFFER_STRIP_CUT_VALUE>(key.strip_cut);
 
-    const bool has_tessellation = !stages[1].empty() || !stages[2].empty();
-    desc.PrimitiveTopologyType = MaxwellToD3D12::PrimitiveTopologyType(state.topology);
-    if (tess_plan.Active()) {
-        // The tessellator's index list: segments for isolines, triangles otherwise.
-        const bool isolines =
-            tess_plan.domain == static_cast<u32>(Shader::TessPrimitive::Isolines);
-        desc.PrimitiveTopologyType = isolines ? D3D12_PRIMITIVE_TOPOLOGY_TYPE_LINE
-                                              : D3D12_PRIMITIVE_TOPOLOGY_TYPE_TRIANGLE;
-    } else if (has_tessellation) {
-        desc.PrimitiveTopologyType = D3D12_PRIMITIVE_TOPOLOGY_TYPE_PATCH;
-    } else if (desc.PrimitiveTopologyType == D3D12_PRIMITIVE_TOPOLOGY_TYPE_PATCH) {
-        BUG_TRACK(UnsupportedState, "patch topology without tessellation drawn as points");
-        const Common::BugTracker::TapMute bug_tracker_mute;
-        LOG_WARNING(Render, "D3D12: patch topology without tessellation, using points");
-        desc.PrimitiveTopologyType = D3D12_PRIMITIVE_TOPOLOGY_TYPE_POINT;
-    }
+    desc.PrimitiveTopologyType = topology_type;
 
     const auto polygon_mode = FixedPipelineState::UnpackPolygonMode(state.polygon_mode);
     if (polygon_mode == Maxwell::PolygonMode::Point && stages[3].empty()) {

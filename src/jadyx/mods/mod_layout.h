@@ -7,8 +7,8 @@
 // exefs_patches/<name>/<build id>.ips, loose .ips or .pchtxt files, the game's own folders with no
 // romfs/ around them, or several of these side by side as variants (30 and 60 FPS, one per
 // language...). This reads only the list of paths, so it is decided before anything is extracted,
-// and the player picks among variants. Saves shipped the same way (a save_data/ folder) are found
-// too. Mods for ARCropolis (a plugin that puts files into the one game it supports) go to the mod's
+// and the player picks among variants. Saves shipped the same way (a save_data/ folder, or
+// known by their files) are found too. Mods for ARCropolis (a plugin that puts files into the one game it supports) go to the mod's
 // sdmc/ folder, which the guest sees on its SD card; plugins go to romfs/skyline/plugins, where a
 // plugin loader finds them. What cannot work is named, to tell the player why it does not install.
 

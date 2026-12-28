@@ -144,6 +144,35 @@ int main() {
         Check(plan.candidates.size() == 1 && plan.candidates[0].save && plan.need == ModNeed::None, "save");
         Check(Targets(plan.candidates[0]) == V{"mii/mii_0.bin", "system_data.bin"}, "save root");
         Check(plan.candidates[0].name == "Full Save", "save name");
+        // Saves known by their files, in the author's folder or loose; variants side by side.
+        auto found = Plan({"100 Save/game_data.sav", "100 Save/option_data.sav", "100 Save/read me.txt",
+                           "__MACOSX/100 Save/._game_data.sav"}).candidates;
+        Check(found.size() == 1 && found[0].save && found[0].name == "100 Save" &&
+                  Targets(found[0]) == V{"game_data.sav", "option_data.sav"}, "save by its files");
+        found = Plan({"All/A/game_data.sav", "All/B/game_data.sav"}).candidates;
+        Check(found.size() == 2 && found[0].save && found[1].save && found[1].name == "B", "save variants");
+        // Slot folders sit in the save's root, beside its other folders, pictures included.
+        found = Plan({"Full/slot_01/progress.sav", "Full/slot_01/caption.sav", "Full/album/000_Photo.jpg",
+                      "Full/storage/key.dat", "Full/cover.png"}).candidates;
+        Check(found.size() == 1 && found[0].save && found[0].name == "Full" &&
+                  Targets(found[0]) == V{"album/000_Photo.jpg", "slot_01/caption.sav", "slot_01/progress.sav",
+                                         "storage/key.dat"}, "save slots");
+        found = Plan({"slot_00/progress.sav"}, "Slot.zip").candidates;
+        Check(found.size() == 1 && Targets(found[0]) == V{"slot_00/progress.sav"}, "save slot alone");
+        found = Plan({"0/game_data.sav", "0/caption.jpg"}).candidates;
+        Check(found.size() == 1 && Targets(found[0]) == V{"0/caption.jpg", "0/game_data.sav"}, "numbered slot");
+        // A slot's files without its folder: no telling which slot they are.
+        for (const auto& c : Plan({"progress.sav", "caption.sav"}).candidates) Check(!c.save, "slot without folder");
+        // The save that has no .sav, with what is beside its folder left out.
+        found = Plan({"100% save/amiibo.jpg", "100% save/mk/sg00.dat", "100% save/mk/rp0011.dat",
+                      "100% save/mk/ghostlist.dat"}).candidates;
+        Check(found.size() == 1 && found[0].save && Targets(found[0]) == V{"ghostlist.dat", "rp0011.dat", "sg00.dat"},
+              "dat save");
+        found = Plan({"userdata.dat"}).candidates;
+        Check(found.size() == 1 && found[0].save && Targets(found[0]) == V{"userdata.dat"}, "lone dat save");
+        // A .sav among the game's own folders is the mod's.
+        Check(!PlanLayout({{"Chara/a.sav", 10}, {"Chara/b.szs", 10}}, Game, "x.zip", {"chara"}).candidates.at(0).save,
+              "sav inside a mod");
         // Mods with a save/ folder of the game's stay mods.
         Check(!Plan({"Mod/romfs/save/a.bin"}).candidates[0].save, "romfs save folder");
     }
