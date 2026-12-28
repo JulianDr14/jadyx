@@ -513,7 +513,7 @@ void Device::LogDebugMessages() {
     }
     constexpr u32 MAX_LOGGED = 500;
     const u64 count = info_queue->GetNumStoredMessages();
-    for (u64 index = 0; index < count && debug_messages_logged < MAX_LOGGED; ++index) {
+    for (u64 index = 0; index < count; ++index) {
         SIZE_T size = 0;
         if (FAILED(info_queue->GetMessage(index, nullptr, &size)) || size == 0) {
             continue;
@@ -538,6 +538,13 @@ void Device::LogDebugMessages() {
         // cannot fill the limit before the error that matters.
         constexpr u64 MAX_PER_ID = 8;
         const u64 seen = ++debug_message_counts[static_cast<u32>(message->ID)];
+        // Kept past every limit: an error rarely removes the device at once.
+        if (seen == 1 && message->Severity <= D3D12_MESSAGE_SEVERITY_ERROR) {
+            debug_errors.emplace(static_cast<u32>(message->ID), text);
+        }
+        if (debug_messages_logged >= MAX_LOGGED) {
+            continue;
+        }
         if (seen > MAX_PER_ID) {
             if (seen % 1024 == 0) {
                 LOG_INFO(Render, "D3D12 debug layer [{}]: seen {} times", static_cast<u32>(message->ID),
@@ -569,6 +576,21 @@ void Device::LogDebugMessages() {
         }
     }
     info_queue->ClearStoredMessages();
+}
+
+void Device::LogDebugErrorSummary() const {
+    const Common::BugTracker::TapMute bug_tracker_mute;
+    if (!info_queue) {
+        LOG_CRITICAL(Render, "D3D12: no API validation in this run. On PC, repeat it with "
+                             "debug_layer=1 first: an invalid call can hang the GPU much later");
+        return;
+    }
+    LOG_CRITICAL(Render, "D3D12 debug layer: {} different errors before the removal{}",
+                 debug_errors.size(), debug_errors.empty() ? "" : ", rule them out first:");
+    for (const auto& [id, text] : debug_errors) {
+        LOG_CRITICAL(Render, "D3D12 debug layer error [{}] seen {} times, first: {}", id,
+                     debug_message_counts.at(id), text);
+    }
 }
 
 namespace {
@@ -713,6 +735,8 @@ void Device::ReportDeviceRemoved() {
     LogDebugMessages();
 
     DumpDeviceDiagnostics(device.Get());
+    // Last, so it is not lost above the dump.
+    LogDebugErrorSummary();
     Common::BugTracker::RequestFlush();
 }
 
