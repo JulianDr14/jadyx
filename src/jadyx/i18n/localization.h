@@ -313,6 +313,7 @@ enum class Text : std::uint16_t {
     ImportFailed,
     StorageUnavailable,
     GameOpenFailed,
+    GameAccessDenied,
     GameReadFailed,
     GameReadPast4GiB,
     GameReadEndFailed,

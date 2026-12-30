@@ -41,6 +41,9 @@ constexpr unsigned PageSize = 64;
 constexpr unsigned MaxSources = 16;
 constexpr unsigned MaxEntries = 10000;
 std::atomic<bool> storage_read_failure{};
+// Why this thread's last external open failed: a file the drive's permissions refuse is not a
+// missing drive, and connecting it again does not help.
+thread_local winrt::hresult last_open_error{S_OK};
 constexpr unsigned ReadChunk = 1024 * 1024;
 
 void EnsureStorageApartment() {
@@ -400,7 +403,8 @@ public:
             return std::make_shared<StorageGameFile>(file, MakeDirectory(folder, MakeStoragePath(parsed->token, parent)),
                                                      std::string{path});
         } catch (const winrt::hresult_error& e) {
-            LOG_ERROR(Frontend, "ROM storage: open failed {}: {}", path, winrt::to_string(e.message()));
+            last_open_error = e.code();
+            LOG_ERROR(Frontend, "ROM storage: open failed {}: {}", path, HresultText(e));
             return {};
         }
     }
@@ -666,7 +670,12 @@ std::string CheckExternalGame(std::string_view path) {
     if (!IsStoragePath(path)) return {};
     try {
         auto fs = MakeUwpFilesystem();
+        last_open_error = S_OK;
         auto file = fs->OpenFile(path, FileSys::OpenMode::Read);
+        if (!file && last_open_error == E_ACCESSDENIED) {
+            WriteDiag("storage: access denied opening " + std::string{path});
+            return I18n::ToUtf8(I18n::Tr(I18n::Text::GameAccessDenied));
+        }
         if (!file) return I18n::ToUtf8(I18n::Tr(I18n::Text::GameOpenFailed));
         std::array<u8, 64> bytes{};
         const auto size = file->GetSize();

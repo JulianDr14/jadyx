@@ -934,7 +934,13 @@ private:
         const bool import = HasImportTile(view.filter);
         const std::size_t count = shelf.size() + (import ? 1 : 0);
         Type(Tr(T::FullCollection), TypeRole::HeadlineLarge, Margin, ShelfHeadingTop - 6, 560, Palette::Text);
-        Type(TitlesCount(shelf.size()), TypeRole::Body, Margin, ShelfHeadingTop + 46, 400, Palette::TextSecondary);
+        const std::wstring titles = TitlesCount(shelf.size());
+        Type(titles, TypeRole::Body, Margin, ShelfHeadingTop + 46, 400, Palette::TextSecondary);
+        // Why a game did not start, as Home says next to its buttons.
+        if (!view.notice.empty()) {
+            const float notice_x = Margin + MeasureType(titles, TypeRole::Body) + 24;
+            Type(view.notice, TypeRole::Body, notice_x, ShelfHeadingTop + 46, 1280 - Margin - notice_x, Palette::Warning);
+        }
         const std::vector<std::wstring_view> filters{Tr(T::FilterAll),    Tr(T::FilterPlayed), Tr(T::FilterAlphabetical),
                                                      Tr(T::FilterPinned), Tr(T::FilterRecent), Tr(T::FilterPulse)};
         const auto active = static_cast<std::size_t>(view.filter);
