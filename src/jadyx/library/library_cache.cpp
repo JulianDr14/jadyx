@@ -16,8 +16,8 @@ namespace Jadyx {
 namespace {
 constexpr std::uint32_t Magic = 0x434C5845; // "EXLC"
 // 5: each record keeps its game's content stamp. 6: drops records whose version was cleared by a
-// refused launch check, which version 5 cached.
-constexpr std::uint32_t Version = 6;
+// refused launch check, which version 5 cached. 7: says whether the package is only an update or DLC.
+constexpr std::uint32_t Version = 7;
 constexpr std::uint32_t MaxText = 512;      // UTF-16 units; NACP names are at most 512 bytes.
 
 struct Header {
@@ -29,6 +29,7 @@ struct Header {
     std::uint32_t developer_length;
     std::uint32_t display_version_length;
     std::uint32_t icon_size;
+    std::uint32_t add_on;
     std::uint64_t program_id;
     std::array<std::uint8_t, 8> build_id;
     std::uint64_t content;
@@ -97,6 +98,7 @@ std::optional<LibraryCacheRecord> LibraryCache::Load(std::string_view launch_pat
     record.program_id = header.program_id;
     record.build_id = header.build_id;
     record.content = header.content;
+    record.add_on = header.add_on != 0;
     if (!ReadText(in, header.name_length, record.name) ||
         !ReadText(in, header.developer_length, record.developer) ||
         !ReadText(in, header.display_version_length, record.display_version))
@@ -122,6 +124,7 @@ bool LibraryCache::Store(std::string_view launch_path, std::uint64_t stamp, std:
                         static_cast<std::uint32_t>(developer.size()),
                         static_cast<std::uint32_t>(display_version.size()),
                         static_cast<std::uint32_t>(record.icon.size()),
+                        record.add_on ? 1U : 0U,
                         record.program_id,
                         record.build_id,
                         record.content};
@@ -152,7 +155,10 @@ std::uint64_t LibraryCache::StampFor(const std::filesystem::path& file) {
     if (ec) return 0;
     const auto time = std::filesystem::last_write_time(file, ec);
     if (ec) return 0;
-    const auto ticks = static_cast<std::uint64_t>(time.time_since_epoch().count());
+    return Stamp(size, static_cast<std::uint64_t>(time.time_since_epoch().count()));
+}
+
+std::uint64_t LibraryCache::Stamp(std::uint64_t size, std::uint64_t ticks) {
     // Mix both so a same-size replacement or a touched file still changes the stamp; never 0.
     return (Fnv1a(std::string_view{reinterpret_cast<const char*>(&ticks), sizeof(ticks)}) ^
             (size * 0x9E3779B97F4A7C15ULL)) | 1;

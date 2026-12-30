@@ -218,6 +218,9 @@ std::optional<std::string> LibrarySession::Run() {
             StartScan();
         }
         MergeMetadata();
+        // Like a drive's arrival, it waits for a game's pages to close.
+        if (!loading && !picker && !validation.valid() && !game_options.open && !content_session &&
+            !missing_content && !configuration.busy) DropAddOns();
         ScheduleMetadata();
         actions = 0;
         if (resize) {

@@ -23,6 +23,10 @@ inline bool IsGameToken(std::string_view token) {
 inline bool IsDriveToken(std::string_view token) {
     return token.starts_with(DriveTokenPrefix);
 }
+/// A game the search of the USB drives found, not one from a folder the player added.
+inline bool IsDrivePath(std::string_view path) {
+    return path.starts_with(StoragePrefix) && IsDriveToken(path.substr(StoragePrefix.size()));
+}
 inline bool IsSourceToken(std::string_view token) {
     return IsGameToken(token) || token.starts_with(ContentTokenPrefix) || IsDriveToken(token);
 }

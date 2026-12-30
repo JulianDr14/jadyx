@@ -125,6 +125,7 @@ private:
     bool HandleMissingContent();
     bool PollValidation();
     void MergeMetadata();
+    void DropAddOns();
     void ScheduleMetadata();
 
     // library_session_input.cpp: keys, the pointer and the controller become `actions`.

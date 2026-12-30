@@ -32,6 +32,7 @@
 #include "core/file_sys/vfs/vfs_real.h"
 #include "core/loader/nro.h"
 #include "jadyx/app/boot_diag.h"
+#include "jadyx/library/library_cache.h"
 
 namespace Jadyx {
 namespace {
@@ -648,7 +649,7 @@ void ScanDrive(const std::wstring& root, const std::string& token, const std::ws
     while (!pending.empty() && complete && !stop.stop_requested()) {
         const auto folder = std::move(pending.front());
         pending.pop_front();
-        // Its games are already listed under the folder the player added.
+        // Its games are already listed under the folder the player added, or it holds updates and DLC.
         if (std::find(added.begin(), added.end(), FolderKey(folder.path)) != added.end()) continue;
         ++folders;
         WIN32_FIND_DATAW item{};
@@ -685,6 +686,10 @@ void ScanDrive(const std::wstring& root, const std::string& token, const std::ws
             // 100 ns ticks since 1601 to Unix seconds.
             if (ticks > 116444736000000000ULL)
                 entry.added = static_cast<std::int64_t>((ticks - 116444736000000000ULL) / 10000000ULL);
+            // Another file under the same name (another drive too) is read again.
+            entry.stamp = LibraryCache::Stamp(
+                (static_cast<std::uint64_t>(item.nFileSizeHigh) << 32) | item.nFileSizeLow,
+                (static_cast<std::uint64_t>(item.ftLastWriteTime.dwHighDateTime) << 32) | item.ftLastWriteTime.dwLowDateTime);
             scan.entries.push_back(std::move(entry));
         } while (FindNextFileW(find, &item) && !stop.stop_requested());
         FindClose(find);
@@ -695,7 +700,7 @@ void ScanDrive(const std::wstring& root, const std::string& token, const std::ws
               std::to_string(visited) + " entries, " + std::to_string(refused) + " refused" +
               (complete ? "" : " (stopped early)"));
 }
-/// `added`: the folders already scanned, as FolderKey.
+/// `added`: the folders the search leaves out, as FolderKey.
 void ScanDrives(bool search, const std::vector<std::wstring>& added, LibraryScan& scan, std::stop_token stop) {
     const auto drives = search ? RemovableDrives(stop) : std::vector<StorageFolder>{};
     auto list = StorageApplicationPermissions::FutureAccessList();
@@ -749,6 +754,12 @@ LibraryScan ScanExternalGameFolders(std::stop_token stop, bool find_on_drives) {
         } catch (const winrt::hresult_error& e) { AddError(result, ErrorText(e)); }
         DropPackageParts(result.entries, first); // Per folder: relative paths repeat across them.
         if (result.limited) break;
+    }
+    // The folders added for updates, DLC and mods hold no games. One that is a whole drive is still
+    // searched: its games would be lost, and its updates and DLC are told apart by their metadata.
+    for (const auto& entry : StorageApplicationPermissions::FutureAccessList().Entries()) {
+        if (!winrt::to_string(entry.Token).starts_with(ContentTokenPrefix)) continue;
+        if (auto folder = FolderKey(std::wstring{entry.Metadata}); folder.size() > 2) scanned.push_back(std::move(folder));
     }
     // A drive that cannot be searched is not an error: the player did not ask for it.
     try { ScanDrives(find_on_drives, scanned, result, stop); }

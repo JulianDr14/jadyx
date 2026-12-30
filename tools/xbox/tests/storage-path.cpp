@@ -15,6 +15,8 @@ int main() {
     assert(MakeStoragePath("jadyx-games-1", "a.nsp") == "jadyx-usb:/jadyx-games-1/a.nsp");
     assert(IsGameToken("jadyx-games-1") && !IsGameToken("jadyx-content-1") && !IsGameToken("eden-games-1"));
     assert(IsDriveToken("jadyx-drive-e") && !IsGameToken("jadyx-drive-e") && !IsDriveToken("jadyx-games-1"));
+    assert(IsDrivePath("jadyx-usb:/jadyx-drive-e/a.nsp") && !IsDrivePath("jadyx-usb:/jadyx-games-1/a.nsp") &&
+           !IsDrivePath("jadyx-drive-e/a.nsp"));
     for (const auto* relative : {"/a.nsp", "a//b", "a/", "../a", "a/../b", "./a", "a/./b",
                                  "a\\b", "E:/a", "a:stream", "a/../../b"}) {
         assert(!ValidStorageRelative(relative));
