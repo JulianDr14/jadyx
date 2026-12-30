@@ -9,4 +9,6 @@ extern const Catalog EnglishCatalog;
 extern const Catalog SpanishCatalog;
 extern const Catalog PortugueseBrazilCatalog;
 extern const Catalog FrenchCatalog;
+extern const Catalog ArabicCatalog;
+extern const std::span<const PluralEntry> ArabicPlurals;
 } // namespace Jadyx::I18n

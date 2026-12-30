@@ -14,6 +14,7 @@
 #include "common/logging.h"
 #include "jadyx/i18n/localization.h"
 #include "jadyx/network/chat_page.h"
+#include "jadyx/ui/text_direction.h"
 #include "jadyx/ui/ui_fonts.h"
 
 namespace Jadyx {
@@ -169,11 +170,14 @@ IDWriteTextLayout* UiPainter::TypeLayout(std::wstring_view text, TypeRole role, 
     }
     auto* layout = cached.layout.Get();
     layout->SetWordWrapping(lines > 1 ? DWRITE_WORD_WRAPPING_WRAP : DWRITE_WORD_WRAPPING_NO_WRAP);
-    layout->SetTextAlignment(align == TextAlign::Center     ? DWRITE_TEXT_ALIGNMENT_CENTER
-                             : align == TextAlign::Trailing ? DWRITE_TEXT_ALIGNMENT_TRAILING
-                                                            : DWRITE_TEXT_ALIGNMENT_LEADING);
+    // Right to left, "leading" is the right edge: swapped, so the text stays where its row puts it.
+    const bool rtl = ReadsRightToLeft(text);
+    if (rtl) layout->SetReadingDirection(DWRITE_READING_DIRECTION_RIGHT_TO_LEFT);
+    layout->SetTextAlignment(align == TextAlign::Center               ? DWRITE_TEXT_ALIGNMENT_CENTER
+                             : (align == TextAlign::Trailing) != rtl ? DWRITE_TEXT_ALIGNMENT_TRAILING
+                                                                      : DWRITE_TEXT_ALIGNMENT_LEADING);
     const DWRITE_TEXT_RANGE all{0, static_cast<UINT32>(text.size())};
-    if (style.tracking != 0) {
+    if (style.tracking != 0 && !rtl) { // Spacing would break the joins between Arabic letters.
         ComPtr<IDWriteTextLayout1> spaced;
         if (SUCCEEDED(cached.layout.As(&spaced)))
             spaced->SetCharacterSpacing(0, style.tracking * style.size, 0, all);
@@ -271,8 +275,9 @@ float UiPainter::Chip(std::wstring_view text, float x, float y, unsigned color, 
     Type(text, TypeRole::Label, x + 12, y + 5, width - 22, color, alpha);
     return width;
 }
-IDWriteTextFormat* UiPainter::Format(float size, bool bold, bool wrap, bool center, bool trailing) {
-    const unsigned key = static_cast<unsigned>(size) * 16 + (bold ? 1 : 0) + (wrap ? 2 : 0) +
+IDWriteTextFormat* UiPainter::Format(float size, bool bold, bool wrap, bool center, bool trailing,
+                                     bool rtl) {
+    const unsigned key = static_cast<unsigned>(size) * 32 + (rtl ? 16 : 0) + (bold ? 1 : 0) + (wrap ? 2 : 0) +
                          (center ? 4 : 0) + (trailing ? 8 : 0);
     auto& format = formats[key];
     if (!format) {
@@ -283,9 +288,10 @@ IDWriteTextFormat* UiPainter::Format(float size, bool bold, bool wrap, bool cent
         if (center) {
             format->SetTextAlignment(DWRITE_TEXT_ALIGNMENT_CENTER);
             format->SetParagraphAlignment(DWRITE_PARAGRAPH_ALIGNMENT_CENTER);
-        } else if (trailing) {
+        } else if (trailing != rtl) {
             format->SetTextAlignment(DWRITE_TEXT_ALIGNMENT_TRAILING);
         }
+        if (rtl) format->SetReadingDirection(DWRITE_READING_DIRECTION_RIGHT_TO_LEFT);
         format->SetWordWrapping(wrap ? DWRITE_WORD_WRAPPING_WRAP : DWRITE_WORD_WRAPPING_NO_WRAP);
         DWRITE_TRIMMING trim{DWRITE_TRIMMING_GRANULARITY_CHARACTER, 0, 0};
         ComPtr<IDWriteInlineObject> ellipsis;
@@ -299,7 +305,7 @@ void UiPainter::Text(std::wstring_view text, float x, float y, float size, unsig
                      float width, float height, bool bold, bool wrap, bool center, bool trailing) {
     brush->SetColor(D2D1::ColorF(color));
     surface->DrawText(text.data(), static_cast<UINT32>(text.size()),
-                      Format(size, bold, wrap, center, trailing),
+                      Format(size, bold, wrap, center, trailing, ReadsRightToLeft(text)),
                       D2D1::RectF(x, y, x + width, y + height), brush.Get(),
                       D2D1_DRAW_TEXT_OPTIONS_CLIP);
 }

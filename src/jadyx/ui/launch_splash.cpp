@@ -29,6 +29,7 @@
 #include "core/core.h"
 #include "core/perf_stats.h"
 #include "jadyx/i18n/localization.h"
+#include "jadyx/ui/text_direction.h"
 #include "jadyx/ui/ui_fonts.h"
 #include "video_core/gpu.h"
 #include "video_core/perf_counters.h"
@@ -271,7 +272,6 @@ private:
             winrt::check_hresult(write->CreateTextFormat(typeface.family, typeface.collection,
                                                          DWRITE_FONT_WEIGHT_MEDIUM, DWRITE_FONT_STYLE_NORMAL,
                                                          DWRITE_FONT_STRETCH_NORMAL, size, L"", &step_format));
-            step_format->SetTextAlignment(DWRITE_TEXT_ALIGNMENT_TRAILING);
             step_format->SetParagraphAlignment(DWRITE_PARAGRAPH_ALIGNMENT_CENTER);
             step_format->SetWordWrapping(DWRITE_WORD_WRAPPING_NO_WRAP);
             step_size = size;
@@ -281,6 +281,11 @@ private:
         const float right = at.indicator.x - (half_width + StepGap) * at.units;
         const float middle = at.indicator.y - (progress >= 0 ? 4 * at.units : 0);
         const std::wstring text = StepText();
+        // Right-aligned in either direction.
+        const bool rtl = ReadsRightToLeft(text);
+        step_format->SetReadingDirection(rtl ? DWRITE_READING_DIRECTION_RIGHT_TO_LEFT
+                                             : DWRITE_READING_DIRECTION_LEFT_TO_RIGHT);
+        step_format->SetTextAlignment(rtl ? DWRITE_TEXT_ALIGNMENT_LEADING : DWRITE_TEXT_ALIGNMENT_TRAILING);
         brush->SetColor(D2D1::ColorF(0xbcbcbc));
         target->DrawText(text.c_str(), static_cast<UINT32>(text.size()), step_format.Get(),
                          D2D1::RectF(at.changing.left, middle - size, right, middle + size), brush.Get());
