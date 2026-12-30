@@ -220,6 +220,15 @@ void RemoveDeviceForProbe(VideoCore::RendererBase& renderer) {
     static_cast<RendererD3D12&>(renderer).RemoveDeviceForProbe();
 }
 
+bool RendererD3D12::IsDeviceLost() const {
+    return device.Get()->GetDeviceRemovedReason() != S_OK;
+}
+
+bool IsDeviceLost(VideoCore::RendererBase& renderer) {
+    return Settings::values.renderer_backend.GetValue() == Settings::RendererBackend::Direct3D12 &&
+           static_cast<RendererD3D12&>(renderer).IsDeviceLost();
+}
+
 void RendererD3D12::Composite(std::span<const Tegra::FramebufferConfig> framebuffers) {
     if (framebuffers.empty()) {
         return;
