@@ -83,6 +83,8 @@ public:
     /// Explicit diagnostic gate only, never called by normal gameplay.
     void RemoveDeviceForProbe();
 
+    [[nodiscard]] bool IsDeviceLost() const;
+
     void Composite(std::span<const Tegra::FramebufferConfig> framebuffers) override;
 
     std::vector<u8> GetAppletCaptureBuffer() override;

@@ -193,6 +193,8 @@ private:
     // the guest is about to run.
     const bool boot_screen;
 
+    /// The D3D12 device was already gone when Load returned: the game never started.
+    bool lost_during_start{};
     // Set only after a failed Load has returned from Core's own synchronous cleanup.
     // Other early Load failures still require the frontend to tear down the kernel.
     bool load_already_shutdown = false;
@@ -484,6 +486,10 @@ std::optional<int> GameSession::LoadGuest() {
         }
         return 2;
     }
+    // Lost while the renderer came up, but noticed by none of its calls. The game ends on its first
+    // commands, through the usual recovery: Core cannot be torn down before it has run.
+    lost_during_start = !resumed && D3D12::IsDeviceLost(system.Renderer());
+    if (lost_during_start) WriteDiag("step: the D3D12 device was lost during the start");
     ApplyGameLanguage(system);
     if (config.bug_tracker) {
         const u64 id = system.GetApplicationProcessProgramID();
@@ -787,7 +793,7 @@ int GameSession::PlayLoop() {
         if (g_gpu_command_failed.load(std::memory_order_acquire)) {
             WriteDiag("GPU command failed; shutting down game for library recovery | " + MemoryReport());
             Shutdown();
-            return 15;
+            return lost_during_start ? 2 : 15; // 2: the game did not start
         }
         if (resumed && tick % TICKS_PER_SECOND == 0 && tick <= 30 * TICKS_PER_SECOND) {
             const u32 second = tick / TICKS_PER_SECOND;
@@ -860,7 +866,7 @@ int GameSession::TimedRun() {
         if (g_gpu_command_failed.load(std::memory_order_acquire)) {
             WriteDiag("GPU command failed during timed gate | " + MemoryReport());
             Shutdown();
-            return 15;
+            return lost_during_start ? 2 : 15; // 2: the game did not start
         }
         // A payload that says it has finished ends the run early; run_seconds is then a backstop.
         if (gfx_done.load(std::memory_order_acquire)) {
