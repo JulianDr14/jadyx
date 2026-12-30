@@ -3,6 +3,7 @@
 #include "jadyx/library/save_backup.h"
 
 #include <algorithm>
+#include <array>
 #include <atomic>
 #include <chrono>
 #include <cstdio>
@@ -42,6 +43,12 @@ constexpr auto MarkerName = L".jadyx-save";
 constexpr auto StagingSuffix = L".new";
 /// A copy set aside because this install did not write it. Never deleted by the app.
 constexpr auto KeptInfix = L".kept-";
+/// The copy of a save the whole console shares lies beside the player's own.
+constexpr auto DeviceSuffix = L"-device";
+
+/// Whose save it is: the current user's, or the console's (some games keep everything there).
+enum class Owner { User, Device };
+constexpr std::array Owners{Owner::User, Owner::Device};
 
 /// One drive operation at a time: the background catch-up, a game's restore or backup and the
 /// portal never write the same copy at once.
@@ -74,10 +81,22 @@ std::filesystem::path SavesRoot() {
     return Common::FS::GetEdenPath(Common::FS::EdenPath::SaveDir) / "user" / "save";
 }
 
-std::wstring CopyName(std::uint64_t application) {
+/// Where the game opens that save; empty when there is no user profile.
+std::filesystem::path SavePath(std::uint64_t application, Owner owner) {
+    if (owner == Owner::User) return GameSavePath(application);
+    // SaveDataFactory::GetFullPath: the newer layout when it exists, else the older one, where a
+    // device save has no user.
+    const auto saves = SavesRoot();
+    const auto future = saves / "device" / fmt::format("{:016X}", application & ~0xFFull) / "0";
+    std::error_code ec;
+    if (std::filesystem::is_directory(future, ec)) return future;
+    return saves / "0000000000000000" / std::string(32, '0') / fmt::format("{:016X}", application);
+}
+
+std::wstring CopyName(std::uint64_t application, Owner owner) {
     wchar_t name[17]{};
     std::swprintf(name, std::size(name), L"%016llX", static_cast<unsigned long long>(application));
-    return name;
+    return owner == Owner::Device ? std::wstring{name} + DeviceSuffix : std::wstring{name};
 }
 
 std::optional<std::uint64_t> ParseProgramId(const std::wstring& name) {
@@ -174,8 +193,8 @@ void CopyFromDrive(const StorageFolder& from, const std::filesystem::path& to) {
 }
 
 /// The complete copy of `application`: the copy itself, or an unfinished swap's staging folder.
-StorageFolder FindCopy(const StorageFolder& copies, std::uint64_t application) {
-    const auto name = CopyName(application);
+StorageFolder FindCopy(const StorageFolder& copies, std::uint64_t application, Owner owner) {
+    const auto name = CopyName(application, owner);
     for (const auto& candidate : {name, name + StagingSuffix}) {
         const auto folder = ChildFolder(copies, candidate);
         if (folder && ReadMarker(folder)) return folder;
@@ -188,18 +207,19 @@ bool HasFiles(const std::filesystem::path& folder) {
     return fingerprint && fingerprint->files != 0;
 }
 
-/// Which copy on the drive this install last wrote or restored for the current user's save. A
+/// Which copy on the drive this install last wrote or restored for that save. A
 /// copy that is not that one holds progress this save does not come from: another console or
 /// profile, or a save that could not be restored before the game made a new one.
-std::filesystem::path SyncedPath(std::uint64_t application) {
+std::filesystem::path SyncedPath(std::uint64_t application, Owner owner) {
+    const auto folder = Common::FS::GetEdenPath(Common::FS::EdenPath::EdenDir) / "save-backup-synced";
+    if (owner == Owner::Device) return folder / fmt::format("device-{:016X}", application);
     const auto user = CurrentUser();
     if (!user) return {};
-    return Common::FS::GetEdenPath(Common::FS::EdenPath::EdenDir) / "save-backup-synced" /
-           fmt::format("{}-{:016X}", user->RawString(), application);
+    return folder / fmt::format("{}-{:016X}", user->RawString(), application);
 }
 
-std::optional<Fingerprint> ReadSynced(std::uint64_t application) {
-    const auto path = SyncedPath(application);
+std::optional<Fingerprint> ReadSynced(std::uint64_t application, Owner owner) {
+    const auto path = SyncedPath(application, owner);
     if (path.empty()) return std::nullopt;
     std::ifstream file{path, std::ios::binary};
     if (!file) return std::nullopt;
@@ -211,16 +231,16 @@ std::optional<Fingerprint> ReadSynced(std::uint64_t application) {
 }
 
 /// A record that is lost or half written only makes the next backup set the copy aside.
-void WriteSynced(std::uint64_t application, const Fingerprint& fingerprint) {
-    const auto path = SyncedPath(application);
+void WriteSynced(std::uint64_t application, Owner owner, const Fingerprint& fingerprint) {
+    const auto path = SyncedPath(application, owner);
     if (path.empty()) return;
     std::error_code ec;
     std::filesystem::create_directories(path.parent_path(), ec);
     std::ofstream{path, std::ios::binary | std::ios::trunc} << FormatFingerprint(fingerprint);
 }
 
-void ForgetSynced(std::uint64_t application) {
-    const auto path = SyncedPath(application);
+void ForgetSynced(std::uint64_t application, Owner owner) {
+    const auto path = SyncedPath(application, owner);
     std::error_code ec;
     if (!path.empty()) std::filesystem::remove(path, ec);
 }
@@ -234,18 +254,18 @@ void SetAside(const StorageFolder& copy, const std::wstring& name) {
                 winrt::to_string(copy.Name()));
 }
 
-void BackupLocked(std::uint64_t application) {
-    const auto local = GameSavePath(application);
+void BackupLocked(std::uint64_t application, Owner owner) {
+    const auto local = SavePath(application, owner);
     const auto fingerprint = local.empty() ? std::nullopt : LocalFingerprint(local);
     // Nothing to keep: a copy is never replaced by an empty save.
     if (!fingerprint || fingerprint->files == 0) return;
     const StorageFolder copies = OpenCopies(true);
     if (!copies) return;
-    const auto name = CopyName(application);
+    const auto name = CopyName(application, owner);
     const StorageFolder current = ChildFolder(copies, name);
     const auto marker = current ? ReadMarker(current) : std::nullopt;
     if (marker == fingerprint) {
-        WriteSynced(application, *fingerprint);
+        WriteSynced(application, owner, *fingerprint);
         return;
     }
     // Copied beside the old copy, which goes only once the new one is complete.
@@ -253,15 +273,15 @@ void BackupLocked(std::uint64_t application) {
         copies.CreateFolderAsync(winrt::hstring{name + StagingSuffix}, CreationCollisionOption::ReplaceExisting).get();
     CopyToDrive(local, staging);
     WriteMarker(staging, *fingerprint);
-    if (marker && marker != ReadSynced(application)) SetAside(current, name);
+    if (marker && marker != ReadSynced(application, owner)) SetAside(current, name);
     else if (current) current.DeleteAsync(StorageDeleteOption::PermanentDelete).get();
     staging.RenameAsync(winrt::hstring{name}).get();
-    WriteSynced(application, *fingerprint);
-    LOG_INFO(Frontend, "Save backup {:016X}: copied to the drive ({} files, {} bytes)", application,
-             fingerprint->files, fingerprint->bytes);
+    WriteSynced(application, owner, *fingerprint);
+    LOG_INFO(Frontend, "Save backup {:016X}{}: copied to the drive ({} files, {} bytes)", application,
+             owner == Owner::Device ? " (console)" : "", fingerprint->files, fingerprint->bytes);
 }
 
-/// The program ids with a save of the current user here, in both layouts.
+/// The program ids with a save of the current user or the console here, in both layouts.
 std::vector<std::uint64_t> LocalSaves() {
     std::vector<std::uint64_t> result;
     const auto user = CurrentUser();
@@ -279,6 +299,8 @@ std::vector<std::uint64_t> LocalSaves() {
     };
     collect(root / "0000000000000000" / fmt::format("{:016X}{:016X}", id[1], id[0]));
     collect(root / "account" / user->RawString());
+    collect(root / "0000000000000000" / std::string(32, '0'));
+    collect(root / "device");
     std::sort(result.begin(), result.end());
     result.erase(std::unique(result.begin(), result.end()), result.end());
     return result;
@@ -335,10 +357,14 @@ std::filesystem::path GameSavePath(std::uint64_t application) {
            fmt::format("{:016X}", application);
 }
 
-std::optional<Fingerprint> SaveFingerprint(std::uint64_t application) {
-    if (application == 0) return std::nullopt;
-    const auto folder = GameSavePath(application);
-    return folder.empty() ? std::nullopt : LocalFingerprint(folder);
+std::vector<std::optional<Fingerprint>> SaveFingerprints(std::uint64_t application) {
+    std::vector<std::optional<Fingerprint>> result;
+    if (application == 0) return result;
+    for (const Owner owner : Owners) {
+        const auto folder = SavePath(application, owner);
+        result.push_back(folder.empty() ? std::nullopt : LocalFingerprint(folder));
+    }
+    return result;
 }
 
 std::vector<Target> Targets() {
@@ -397,17 +423,15 @@ void AdoptIfItHasSaves(const std::string& token) {
     }
 }
 
-bool Restore(std::uint64_t application) {
-    if (application == 0 || Selected().empty()) return false;
-    std::lock_guard lock{drive_mutex};
+static bool RestoreLocked(std::uint64_t application, Owner owner) {
     try {
         EnsureMta();
-        const auto local = GameSavePath(application);
+        const auto local = SavePath(application, owner);
         if (local.empty() || HasFiles(local)) return false;
         // No save here: unless the copy is restored below, what the game makes is a new save.
-        ForgetSynced(application);
+        ForgetSynced(application, owner);
         const StorageFolder copies = OpenCopies(false);
-        const StorageFolder copy = copies ? FindCopy(copies, application) : nullptr;
+        const StorageFolder copy = copies ? FindCopy(copies, application, owner) : nullptr;
         if (!copy) return false;
         // Copied beside the target and moved in once complete: a failed copy leaves no half save.
         auto restoring = local;
@@ -421,7 +445,7 @@ bool Restore(std::uint64_t application) {
         // backup does not copy it straight back.
         if (const auto fingerprint = LocalFingerprint(local)) {
             WriteMarker(copy, *fingerprint);
-            WriteSynced(application, *fingerprint);
+            WriteSynced(application, owner, *fingerprint);
         }
         LOG_INFO(Frontend, "Save backup {:016X}: restored from the drive", application);
         return true;
@@ -433,16 +457,27 @@ bool Restore(std::uint64_t application) {
     return false;
 }
 
+bool Restore(std::uint64_t application) {
+    if (application == 0 || Selected().empty()) return false;
+    std::lock_guard lock{drive_mutex};
+    bool restored = false;
+    for (const Owner owner : Owners) restored |= RestoreLocked(application, owner);
+    return restored;
+}
+
 void Backup(std::uint64_t application) {
     if (application == 0 || Selected().empty()) return;
     std::lock_guard lock{drive_mutex};
-    try {
-        EnsureMta();
-        BackupLocked(application);
-    } catch (const winrt::hresult_error& e) {
-        LOG_WARNING(Frontend, "Save backup {:016X}: not copied: {}", application, winrt::to_string(e.message()));
-    } catch (const std::exception& e) {
-        LOG_WARNING(Frontend, "Save backup {:016X}: not copied: {}", application, e.what());
+    // One that fails does not keep the other from being copied.
+    for (const Owner owner : Owners) {
+        try {
+            EnsureMta();
+            BackupLocked(application, owner);
+        } catch (const winrt::hresult_error& e) {
+            LOG_WARNING(Frontend, "Save backup {:016X}: not copied: {}", application, winrt::to_string(e.message()));
+        } catch (const std::exception& e) {
+            LOG_WARNING(Frontend, "Save backup {:016X}: not copied: {}", application, e.what());
+        }
     }
 }
 

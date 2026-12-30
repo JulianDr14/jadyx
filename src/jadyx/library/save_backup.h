@@ -5,7 +5,8 @@
 // Save backup on the player's USB drive. Uninstalling the app erases LocalState, and the saves
 // with it; a games folder on a USB drive outlives it. The games keep saving to LocalState as
 // always (the core needs plain Win32 paths, and the drive is reached through WinRT only), and a
-// copy of each game's save is kept in "<games folder>/Jadyx Saves/<program id>":
+// copy of each game's save is kept in "<games folder>/Jadyx Saves/<program id>" (and, for a save the
+// whole console shares, "<program id>-device"):
 // - after a game ends, and for every save that changed since its copy when the library opens
 //   (the app may have closed before it could copy);
 // - before a game starts, a copy comes back when the game has no save here (after a reinstall).
@@ -46,8 +47,9 @@ void Select(const std::string& token);
 /// copies (a reinstall), it becomes the backup's folder.
 void AdoptIfItHasSaves(const std::string& token);
 
-/// What the save of `application` holds now; none without one. Works with the backup off.
-std::optional<Fingerprint> SaveFingerprint(std::uint64_t application);
+/// What the user's and the console's save of `application` hold now; none for a missing one. Works
+/// with the backup off.
+std::vector<std::optional<Fingerprint>> SaveFingerprints(std::uint64_t application);
 
 /// Before a game starts: when the game has no save here and the drive has a copy, the copy
 /// comes back. True when it did.
