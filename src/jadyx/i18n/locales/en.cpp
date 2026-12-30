@@ -657,6 +657,8 @@ const Catalog EnglishCatalog = MakeCatalog({
     {Text::ModsPartPlugin, L"Code plugins"},
     {Text::ModsFrameworkQueued, L"Also downloading what this mod needs to work (ozone, ARCropolis or smashline)."},
     {Text::ModsErrorNoSave, L"This game has no save yet: play it once, then install this save again."},
+    {Text::ModsErrorDocuments, L"It has only documents, pictures or links: the mod itself is not in it."},
+    {Text::ModsErrorPcVersion, L"It is made for PC: the game on console cannot use it."},
     {Text::ModsPartSave, L"Save data"},
     {Text::ModsSaveHint, L"This is a save: it replaces this game's current save, which is backed up first."},
     {Text::ModsSaveInstalled, L"Save installed. The previous one was backed up."},

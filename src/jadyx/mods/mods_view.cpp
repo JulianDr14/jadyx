@@ -952,6 +952,8 @@ I18n::Text ErrorText(ModError error) {
     case ModError::Checksum: return Text::ModsErrorChecksum;
     case ModError::NeedsSkyline: return Text::ModsErrorNeedsSkyline;
     case ModError::NeedsArcropolis: return Text::ModsErrorNeedsArcropolis;
+    case ModError::Documents: return Text::ModsErrorDocuments;
+    case ModError::PcVersion: return Text::ModsErrorPcVersion;
     case ModError::NoSave: return Text::ModsErrorNoSave;
     case ModError::None: break;
     }

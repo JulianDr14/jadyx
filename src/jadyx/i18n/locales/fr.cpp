@@ -657,6 +657,8 @@ const Catalog FrenchCatalog = MakeCatalog({
     {Text::ModsPartPlugin, L"Plugins de code"},
     {Text::ModsFrameworkQueued, L"Téléchargement aussi de ce dont ce mod a besoin (ozone, ARCropolis ou smashline)."},
     {Text::ModsErrorNoSave, L"Ce jeu n'a pas encore de sauvegarde : jouez-y une fois, puis réinstallez cette sauvegarde."},
+    {Text::ModsErrorDocuments, L"Il ne contient que des documents, des images ou des liens : le mod n'y est pas."},
+    {Text::ModsErrorPcVersion, L"Il est fait pour PC : le jeu sur console ne peut pas l'utiliser."},
     {Text::ModsPartSave, L"Données de sauvegarde"},
     {Text::ModsSaveHint, L"C'est une sauvegarde : elle remplace celle du jeu, dont une copie est faite avant."},
     {Text::ModsSaveInstalled, L"Sauvegarde installée. Une copie de la précédente a été gardée."},

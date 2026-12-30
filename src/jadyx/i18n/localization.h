@@ -607,6 +607,8 @@ enum class Text : std::uint16_t {
     ModsPartPlugin,
     ModsFrameworkQueued,
     ModsErrorNoSave,
+    ModsErrorDocuments,
+    ModsErrorPcVersion,
     ModsPartSave,
     ModsSaveHint,
     ModsSaveInstalled,

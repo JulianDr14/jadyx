@@ -657,6 +657,8 @@ const Catalog SpanishCatalog = MakeCatalog({
     {Text::ModsPartPlugin, L"Plugins de código"},
     {Text::ModsFrameworkQueued, L"Descargando también lo que este mod necesita para funcionar (ozone, ARCropolis o smashline)."},
     {Text::ModsErrorNoSave, L"Este juego aún no tiene partida: juégalo una vez y vuelve a instalar esta partida."},
+    {Text::ModsErrorDocuments, L"Solo trae documentos, imágenes o enlaces: el mod no viene dentro."},
+    {Text::ModsErrorPcVersion, L"Está hecho para PC: el juego de consola no puede usarlo."},
     {Text::ModsPartSave, L"Partida guardada"},
     {Text::ModsSaveHint, L"Es una partida: reemplaza la partida actual de este juego, que se respalda antes."},
     {Text::ModsSaveInstalled, L"Partida instalada. La anterior quedó respaldada."},

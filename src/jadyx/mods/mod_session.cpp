@@ -60,6 +60,8 @@ const char* ErrorName(ModError error) {
     case ModError::Checksum: return "checksum";
     case ModError::NeedsSkyline: return "needs a plugin loader";
     case ModError::NeedsArcropolis: return "ARCropolis mod for another game";
+    case ModError::Documents: return "only documents";
+    case ModError::PcVersion: return "for the PC version";
     case ModError::NoSave: return "no save to replace";
     }
     return "unknown";
@@ -151,6 +153,8 @@ ModError NothingIn(const LayoutPlan& plan) {
     switch (plan.need) {
     case ModNeed::Skyline: return ModError::NeedsSkyline;
     case ModNeed::Arcropolis: return ModError::NeedsArcropolis;
+    case ModNeed::Documents: return ModError::Documents;
+    case ModNeed::PcVersion: return ModError::PcVersion;
     case ModNeed::None: break;
     }
     return ModError::NotAMod;

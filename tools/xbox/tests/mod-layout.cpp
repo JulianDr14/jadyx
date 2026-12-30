@@ -239,6 +239,40 @@ int main() {
         Check(arc({"readme.txt", "shots/a.png"}).empty(), "not a mod");
     }
     {
+        // Saves known by a numbered .bin, and backups of a save manager, whatever their files are.
+        auto found = Plan({"My save/File1.bin", "My save/Common.bin"}).candidates;
+        Check(found.size() == 1 && found[0].save && Targets(found[0]) == V{"Common.bin", "File1.bin"}, "numbered bin");
+        found = Plan({"Game/B/GameData.bin", "Game/B/edizon_save_metadata.json"}).candidates;
+        Check(found.size() == 1 && found[0].save && found[0].name == "B" && Targets(found[0]) == V{"GameData.bin"},
+              "save manager backup");
+    }
+    {
+        // A plugin alone goes with the plugins when something runs it; a homebrew program never does.
+        const auto lone = [](std::vector<std::string> paths, bool loader) {
+            std::vector<ArchiveItem> items;
+            for (auto& path : paths) items.push_back({std::move(path), 10});
+            return PlanLayout(items, Game, "Pack.zip", {"model"}, loader);
+        };
+        const auto plan = lone({"Codes v2/libcodes.nro", "Codes v2/readme.txt"}, true);
+        Check(plan.candidates.size() == 1 && plan.candidates[0].parts == Plugin && !plan.candidates[0].save &&
+                  Targets(plan.candidates[0]) == V{"romfs/skyline/plugins/libcodes.nro"},
+              "lone plugin");
+        const auto refused = lone({"Codes v2/libcodes.nro"}, false);
+        Check(refused.candidates.empty() && refused.need == ModNeed::Skyline, "lone plugin without a loader");
+        const auto homebrew = lone({"switch/app.nro"}, true);
+        Check(homebrew.candidates.empty() && homebrew.need == ModNeed::None, "homebrew");
+    }
+    {
+        // Why there is nothing to install.
+        Check(Plan({"readme.txt", "shots/a.png"}).need == ModNeed::Documents, "documents");
+        Check(Plan({"Content/WindowsNoEditor/a_P.pak"}).need == ModNeed::PcVersion &&
+                  Plan({"x/mod.dll", "x/a.dat"}).candidates.empty(),
+              "PC version");
+        const auto nested = Plan({"30.rar", "60.rar", "readme.txt"});
+        Check(nested.candidates.empty() && nested.need == ModNeed::None, "archives are no romfs");
+        Check(!Plan({"Model/a.zip", "Model/b.bin", "UI/c.bin"}).candidates.empty(), "archives beside files");
+    }
+    {
         Check(SafeRelativePath("a/b.txt"), "safe");
         Check(!SafeRelativePath("a//b") && !SafeRelativePath("./a") && !SafeRelativePath("a\\b") &&
                   !SafeRelativePath(""),

@@ -8,9 +8,9 @@
 // romfs/ around them, or several of these side by side as variants (30 and 60 FPS, one per
 // language...). This reads only the list of paths, so it is decided before anything is extracted,
 // and the player picks among variants. Saves shipped the same way (a save_data/ folder, or
-// known by their files) are found too. Mods for ARCropolis (a plugin that puts files into the one game it supports) go to the mod's
-// sdmc/ folder, which the guest sees on its SD card; plugins go to romfs/skyline/plugins, where a
-// plugin loader finds them. What cannot work is named, to tell the player why it does not install.
+// known by their files) are found too, and so are plugins shipped alone. Mods for ARCropolis (a
+// plugin that puts files into the one game it supports) go to the mod's sdmc/ folder, which the
+// guest sees on its SD card; plugins go to romfs/skyline/plugins, where a plugin loader finds them. What cannot work is named, to tell the player why it does not install.
 
 #include <cstddef>
 #include <cstdint>
@@ -52,6 +52,8 @@ enum class ModNeed : std::uint8_t {
     None,
     Skyline,    ///< Plugins (.nro under skyline/plugins) with no loader installed to run them.
     Arcropolis, ///< ARCropolis' mods, for a game other than the one it supports.
+    Documents,  ///< Nothing but readmes, pictures and links: the mod itself is not in it.
+    PcVersion,  ///< Made for the game's PC version (Windows programs, or files built for it).
 };
 
 /// The only game ARCropolis runs in.

@@ -657,6 +657,8 @@ const Catalog PortugueseBrazilCatalog = MakeCatalog({
     {Text::ModsPartPlugin, L"Plugins de código"},
     {Text::ModsFrameworkQueued, L"Baixando também o que este mod precisa para funcionar (ozone, ARCropolis ou smashline)."},
     {Text::ModsErrorNoSave, L"Este jogo ainda não tem save: jogue uma vez e instale este save de novo."},
+    {Text::ModsErrorDocuments, L"Só tem documentos, imagens ou links: o mod não está dentro."},
+    {Text::ModsErrorPcVersion, L"É feito para PC: o jogo de console não consegue usá-lo."},
     {Text::ModsPartSave, L"Save"},
     {Text::ModsSaveHint, L"É um save: substitui o save atual deste jogo, que é guardado como backup antes."},
     {Text::ModsSaveInstalled, L"Save instalado. O anterior foi guardado como backup."},
