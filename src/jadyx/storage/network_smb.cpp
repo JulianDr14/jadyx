@@ -8,6 +8,7 @@
 #include <ws2tcpip.h>
 
 #include <algorithm>
+#include <cerrno>
 #include <fcntl.h>
 #include <list>
 
@@ -65,10 +66,11 @@ public:
 
     std::optional<NetworkItem> Find(const std::string& relative) override {
         smb2_stat_64 stat{};
-        if (smb2_stat(context, Full(relative).c_str(), &stat) < 0) {
-            auto error = Error();
-            if (error.kind == Kind::Missing) return std::nullopt;
-            throw error;
+        if (const int status = smb2_stat(context, Full(relative).c_str(), &stat); status < 0) {
+            // Unlike the other calls, this one leaves no NT status behind, only its return value.
+            // Taking a missing file for a lost server would rest the whole folder.
+            if (status == -ENOENT || status == -ENOTDIR) return std::nullopt;
+            throw NetworkError(status == -EACCES ? Kind::Refused : Kind::Unreachable, address, Detail());
         }
         const auto slash = relative.rfind('/');
         return Item(slash == std::string::npos ? relative : relative.substr(slash + 1), stat);
@@ -117,10 +119,17 @@ private:
         files.push_front({relative, handle});
         return handle;
     }
-    [[nodiscard]] NetworkStorageError Error(bool connecting = false) const {
+    [[nodiscard]] std::string Detail() const {
         const char* const text = smb2_get_error(context);
-        const std::string detail = text ? text : "";
-        switch (static_cast<std::uint32_t>(smb2_get_nterror(context))) {
+        return text ? text : "";
+    }
+    [[nodiscard]] NetworkStorageError Error(bool connecting = false) const {
+        const std::string detail = Detail();
+        const auto status = static_cast<std::uint32_t>(smb2_get_nterror(context));
+        // The status outlives its call: without this, a connection lost after a missing file would
+        // still report the missing file, and be kept.
+        smb2_set_error(context, "");
+        switch (status) {
         case 0xC000006D: // STATUS_LOGON_FAILURE
         case 0xC000006E: // STATUS_ACCOUNT_RESTRICTION
         case 0xC0000022: // STATUS_ACCESS_DENIED
