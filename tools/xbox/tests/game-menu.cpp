@@ -319,6 +319,10 @@ int main() {
         check(game.Apply(MenuAction::Right) == GameMenuResult::DsuAssignChanged &&
               game.SelectedDsu().pad_key == pad_key && game.SelectedDsu().assign == DsuAssign::Player1 &&
               game.Rows()[3].value == L"Jugador 1");
+        // X turns the pad's sticks around, and back; the row says so.
+        check(game.Apply(MenuAction::Alternate) == GameMenuResult::DsuFlipChanged && game.SelectedDsu().flip_sticks &&
+              game.SelectedDsu().pad_key == pad_key && game.Rows()[3].detail.find(L"invertido") != std::wstring::npos);
+        check(game.Apply(MenuAction::Alternate) == GameMenuResult::DsuFlipChanged && !game.SelectedDsu().flip_sticks);
         // A new status keeps the cursor on the same pad; a refused address shows on Add.
         dsu.servers[0].pads[0].assign = DsuAssign::Player1;
         dsu.servers[0].pads[0].player = 1;

@@ -724,6 +724,12 @@ void SessionMenu::ApplyChoice(GameMenuResult result) {
         WriteDiag("menu: dsu pad " + std::to_string(DsuPadSlot(pad.pad_key)) + " assigned " +
                   std::to_string(static_cast<int>(pad.assign)));
     }
+    if (result == GameMenuResult::DsuFlipChanged) {
+        const DsuSelection pad = menu->SelectedDsu();
+        DsuClient::SetFlipSticks(pad.pad_key, pad.flip_sticks);
+        WriteDiag("menu: dsu pad " + std::to_string(DsuPadSlot(pad.pad_key)) + " sticks " +
+                  (pad.flip_sticks ? "flipped" : "as sent"));
+    }
     if (result == GameMenuResult::GyroDsuPadChanged) DsuClient::SetGyroPad(menu->Settings().dsu.gyro_pad);
     if (result == GameMenuResult::RumbleChanged) {
         const GameMenuSettings& settings = menu->Settings();

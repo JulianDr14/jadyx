@@ -210,6 +210,8 @@ enum class GameMenuResult : std::uint8_t {
     DsuAdd,
     DsuRemove,
     DsuAssignChanged,
+    /// X on a pad: its sticks' up and down turned around, or back (DsuSelection's key and flip).
+    DsuFlipChanged,
     /// Settings().dsu.gyro_pad changed.
     GyroDsuPadChanged,
 };
@@ -220,6 +222,7 @@ struct DsuSelection {
     std::size_t server{};
     std::uint64_t pad_key{};
     DsuAssign assign{};
+    bool flip_sticks{};
 };
 
 /// The console's tag reader as the game left it, for the Amiibo row.
@@ -331,6 +334,7 @@ public:
             const DsuPadStatus& pad = settings.dsu.servers[ref.server].pads[*ref.pad];
             selection.pad_key = pad.key;
             selection.assign = pad.assign;
+            selection.flip_sticks = pad.flip_sticks;
         }
         return selection;
     }
@@ -413,6 +417,13 @@ public:
         case MenuAction::Alternate:
             // X on a DSU server's row removes it.
             if (page == Page::Dsu && !items.empty() && items[selected] == DsuServer) return GameMenuResult::DsuRemove;
+            // On a pad's row it turns its sticks' up and down around.
+            if (page == Page::Dsu && selected < dsu_refs.size() && dsu_refs[selected] && dsu_refs[selected]->pad) {
+                const DsuRowRef& ref = *dsu_refs[selected];
+                DsuPadStatus& pad = settings.dsu.servers[ref.server].pads[*ref.pad];
+                pad.flip_sticks = !pad.flip_sticks;
+                return GameMenuResult::DsuFlipChanged;
+            }
             break;
         case MenuAction::PreviousTab:
         case MenuAction::NextTab:

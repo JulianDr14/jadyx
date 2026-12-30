@@ -434,7 +434,7 @@ void LibrarySession::HandleControllerPanel() {
             setting_row = 0; dirty = true;
         } else if (controller_section == SectionDsu) {
             // The DSU page: A searches or types an address; on a server X removes it; on a pad
-            // left, right and A step who it plays. X never reaches A/B/X/Y's swap from here.
+            // left, right and A step who it plays and X turns its sticks' up and down around. X never reaches A/B/X/Y's swap from here.
             const ControllerSettingRow row = ControllerSectionRow(controller_section, setting_row, options);
             const std::optional<DsuRowRef> ref =
                 row == ControllerSettingRow::DsuEntry && setting_row - 2 < dsu_rows.size()
@@ -448,6 +448,11 @@ void LibrarySession::HandleControllerPanel() {
                 dirty = true;
             } else if (ref && !ref->pad && actions & Swap) {
                 DsuClient::Remove(ref->server);
+                dsu_status = DsuClient::Status();
+                dirty = true;
+            } else if (ref && ref->pad && actions & Swap) {
+                const DsuPadStatus& dsu_pad = dsu_status.servers[ref->server].pads[*ref->pad];
+                DsuClient::SetFlipSticks(dsu_pad.key, !dsu_pad.flip_sticks);
                 dsu_status = DsuClient::Status();
                 dirty = true;
             } else if (ref && ref->pad && actions & (Play | Left | Right)) {

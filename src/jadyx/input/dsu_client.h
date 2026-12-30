@@ -37,6 +37,8 @@ bool Add(std::wstring_view text);
 void Remove(std::size_t index);
 /// Who the pad `key` plays, kept for when it comes back.
 void SetAssign(std::uint64_t key, DsuAssign assign);
+/// Turns the pad's sticks' up and down around (servers that send them the wrong way); kept too.
+void SetFlipSticks(std::uint64_t key, bool flip);
 /// The pad whose motion the gyro follows; 0 is automatic.
 void SetGyroPad(std::uint64_t key);
 

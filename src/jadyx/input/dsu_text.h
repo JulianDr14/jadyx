@@ -70,7 +70,9 @@ namespace Jadyx {
     }
 }
 [[nodiscard]] inline std::wstring DsuPadHint(const DsuPadStatus& pad) {
-    return std::wstring{I18n::Tr(pad.motion ? I18n::Text::DsuPadMotionHint : I18n::Text::DsuPadNoMotionHint)};
+    // The flip first: the in-game menu cuts the end of a long line.
+    return std::wstring{I18n::Tr(pad.flip_sticks ? I18n::Text::DsuPadFlippedHint : I18n::Text::DsuPadFlipHint)} + L" · " +
+           std::wstring{I18n::Tr(pad.motion ? I18n::Text::DsuPadMotionHint : I18n::Text::DsuPadNoMotionHint)};
 }
 
 /// The DSU page's row on the Controller page: how many servers and pads.

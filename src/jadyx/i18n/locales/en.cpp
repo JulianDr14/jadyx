@@ -1138,6 +1138,8 @@ const Catalog EnglishCatalog = MakeCatalog({
     {Text::DsuPadRow, L"Controller {0}"},
     {Text::DsuPadMotionHint, L"With gyro · ← →: who it controls"},
     {Text::DsuPadNoMotionHint, L"No gyro · ← →: who it controls"},
+    {Text::DsuPadFlipHint, L"X: flip stick up/down"},
+    {Text::DsuPadFlippedHint, L"Stick up/down flipped · X: undo"},
     {Text::DsuAssignAuto, L"Automatic"},
     {Text::DsuAssignAutoPlayer, L"Automatic · Player {0}"},
     {Text::DsuAssignAutoWaiting, L"Automatic · press a button"},
