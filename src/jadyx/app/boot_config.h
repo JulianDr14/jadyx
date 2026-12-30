@@ -116,6 +116,8 @@ struct BootConfig {
     u32 pso_boost{0};
     /// A thread blocked on a pipeline lends its CPUs to the build ("pso_lend=0" turns it off).
     bool pso_lend{true};
+    /// Draws are recorded ahead of their pipelines ("pso_defer=0" turns it off).
+    bool pso_defer{true};
     /// The driver's compiled PSOs kept on disk and handed back to it ("pso_blobs=1"); off by
     /// default, as the console's driver may not take them.
     bool pso_blobs{};

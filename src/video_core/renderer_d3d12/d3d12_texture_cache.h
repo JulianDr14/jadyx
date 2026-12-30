@@ -518,7 +518,7 @@ public:
     /// This image's texels in another typeless family of the same texel size, for views D3D12
     /// cannot cast to (the guest reads and renders an R32 image as R16G16, Game C's world
     /// map). One copy per family, through a buffer, created on first use and kept in sync
-    /// (ReinterpretSync); null when it cannot be made (multisampled, or
+    /// (ReinterpretSync); null when it cannot be made (multisampled, refused by the device, or
     /// ReinterpretSync::MAX_COPIES families already).
     [[nodiscard]] ID3D12Resource* Reinterpreted(DXGI_FORMAT family);
     /// Families the image has copies in, for ViewCast::Request::copies.
@@ -667,6 +667,8 @@ private:
     /// between snapshots.
     ReinterpretedArray reinterpreted_snapshots;
     ReinterpretSync reinterpreted_sync;
+    /// The last family the device refused a copy in: not asked for again on every view.
+    DXGI_FORMAT reinterpreted_refused{DXGI_FORMAT_UNKNOWN};
 };
 
 class ImageView : public VideoCommon::ImageViewBase {

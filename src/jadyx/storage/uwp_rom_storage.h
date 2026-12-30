@@ -18,7 +18,9 @@ namespace Jadyx {
 // there so reconnecting a USB does not silently forget the user's library.
 std::string RememberGameFolder(const winrt::Windows::Storage::StorageFolder& folder);
 std::string RememberContentFolder(const winrt::Windows::Storage::StorageFolder& folder);
-LibraryScan ScanExternalGameFolders(std::stop_token stop);
+/// The games in the folders the player added and, with `find_on_drives`, anywhere else on the USB
+/// drives that are connected.
+LibraryScan ScanExternalGameFolders(std::stop_token stop, bool find_on_drives = false);
 FileSys::VirtualFilesystem MakeUwpFilesystem();
 struct StorageBrowserEntry { std::string path; std::wstring name; bool folder{}; std::uint64_t size{}; };
 std::vector<StorageBrowserEntry> ContentFolderSources();
@@ -28,8 +30,8 @@ std::vector<StorageBrowserEntry> BrowseStorageFolder(std::string_view path, std:
                                                      const std::function<bool(std::string_view)>& keep);
 std::uint64_t StorageFileStamp(std::string_view path);
 /// The library identity (jadyx-usb:/<token>/...) of a full host path such as E:\switch\game.nsp,
-/// when it lies inside a games folder the player added. nullopt otherwise: drive letters are
-/// never opened directly.
+/// when it lies inside a games folder the player added or on a USB drive the library searches.
+/// nullopt otherwise: drive letters are never opened directly.
 std::optional<std::string> StoragePathForHostPath(std::wstring_view host_path);
 bool ConsumeStorageReadFailure();
 /// Drops the folders opened this scan, so the next lookups see a replugged or remounted drive.

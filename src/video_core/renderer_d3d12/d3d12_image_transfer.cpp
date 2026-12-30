@@ -9,6 +9,8 @@
 #include <cstring>
 #include <utility>
 
+#include <boost/container/small_vector.hpp>
+
 #include "common/alignment.h"
 #include "common/bug_tracker.h"
 #include "common/div_ceil.h"
@@ -440,58 +442,89 @@ void Image::DownloadMemory(std::span<ID3D12Resource*> buffers, std::span<size_t>
     }
     Transition(D3D12_RESOURCE_STATE_COPY_SOURCE);
     auto* const commands = runtime->scheduler.CommandList();
+    /// A subresource whose destination wants tight rows: it goes through the padded buffer.
+    struct TightCopy {
+        CopyLayout layout;
+        u64 padded_offset;
+        u64 dest_offset;
+    };
+    boost::container::small_vector<TightCopy, 16> tight;
     // As in the Vulkan backend: every buffer receives every copy, each at its own base offset.
     for (size_t target = 0; target < buffers.size(); ++target) {
         ID3D12Resource* const buffer = buffers[target];
         bool promoted = false;
-        for (const auto& copy : copies) {
-            const CopyLayout layout = Layout(copy);
-            const u32 layers = static_cast<u32>(std::max(1, copy.image_subresource.num_layers));
-            for (u32 layer = 0; layer < layers; ++layer) {
-                const u64 dest_offset = offsets[target] + copy.buffer_offset +
-                                        static_cast<u64>(layer) * layout.depth * layout.tight_slice;
-                const D3D12_TEXTURE_COPY_LOCATION src{
-                    .pResource = resource.Get(), .Type = D3D12_TEXTURE_COPY_TYPE_SUBRESOURCE_INDEX,
-                    .SubresourceIndex = Subresource(copy.image_subresource.base_level,
-                                                    copy.image_subresource.base_layer +
-                                                        static_cast<s32>(layer))};
-                const D3D12_BOX box{
-                    static_cast<u32>(copy.image_offset.x), static_cast<u32>(copy.image_offset.y),
-                    static_cast<u32>(copy.image_offset.z),
-                    static_cast<u32>(copy.image_offset.x) + layout.width,
-                    static_cast<u32>(copy.image_offset.y) + layout.height,
-                    static_cast<u32>(copy.image_offset.z) + layout.depth};
-                D3D12_TEXTURE_COPY_LOCATION dst{.Type = D3D12_TEXTURE_COPY_TYPE_PLACED_FOOTPRINT};
-                dst.PlacedFootprint.Footprint = {.Format = footprint_format, .Width = layout.width,
-                    .Height = layout.height, .Depth = layout.depth, .RowPitch = layout.row_pitch};
-                promoted = true;
-                if (layout.IsFootprint(dest_offset)) {
-                    dst.pResource = buffer;
-                    dst.PlacedFootprint.Offset = dest_offset;
-                    commands->CopyTextureRegion(&dst, 0, 0, 0, &src, &box);
-                    continue;
+        // One padded buffer for all of them. With one each, a cube array of 192 layers and 7 levels
+        // took over a thousand 64 KiB buffers, none reusable before the submission completes.
+        const auto for_each_subresource = [&](const auto& func) {
+            for (const auto& copy : copies) {
+                const CopyLayout layout = Layout(copy);
+                const u32 layers =
+                    static_cast<u32>(std::max(1, copy.image_subresource.num_layers));
+                for (u32 layer = 0; layer < layers; ++layer) {
+                    func(copy, layout, layer,
+                         offsets[target] + copy.buffer_offset +
+                             static_cast<u64>(layer) * layout.depth * layout.tight_slice);
                 }
-                // The destination wants tight rows: go through a padded buffer, then row copies.
-                ComPtr<ID3D12Resource> transfer =
-                    runtime->transfer_buffers.Acquire(layout.padded_slice * layout.depth, false,
-                                                      "tight rows");
-                dst.pResource = transfer.Get();
-                dst.PlacedFootprint.Offset = 0;
-                commands->CopyTextureRegion(&dst, 0, 0, 0, &src, &box);
-                TransitionBuffer(commands, transfer.Get(), D3D12_RESOURCE_STATE_COPY_DEST,
-                                 D3D12_RESOURCE_STATE_COPY_SOURCE);
+            }
+        };
+        tight.clear();
+        u64 padded_size = 0;
+        for_each_subresource([&](const BufferImageCopy&, const CopyLayout& layout, u32,
+                                 u64 dest_offset) {
+            if (!layout.IsFootprint(dest_offset)) {
+                tight.push_back({layout, padded_size, dest_offset});
+                padded_size = Common::AlignUp(padded_size + layout.padded_slice * layout.depth,
+                                              u64{D3D12_TEXTURE_DATA_PLACEMENT_ALIGNMENT});
+            }
+        });
+        ComPtr<ID3D12Resource> padded;
+        if (!tight.empty()) {
+            padded = runtime->transfer_buffers.Acquire(padded_size, false, "tight rows");
+        }
+        size_t next_tight = 0;
+        for_each_subresource([&](const BufferImageCopy& copy, const CopyLayout& layout, u32 layer,
+                                 u64 dest_offset) {
+            const D3D12_TEXTURE_COPY_LOCATION src{
+                .pResource = resource.Get(), .Type = D3D12_TEXTURE_COPY_TYPE_SUBRESOURCE_INDEX,
+                .SubresourceIndex = Subresource(copy.image_subresource.base_level,
+                                                copy.image_subresource.base_layer +
+                                                    static_cast<s32>(layer))};
+            const D3D12_BOX box{
+                static_cast<u32>(copy.image_offset.x), static_cast<u32>(copy.image_offset.y),
+                static_cast<u32>(copy.image_offset.z),
+                static_cast<u32>(copy.image_offset.x) + layout.width,
+                static_cast<u32>(copy.image_offset.y) + layout.height,
+                static_cast<u32>(copy.image_offset.z) + layout.depth};
+            D3D12_TEXTURE_COPY_LOCATION dst{.Type = D3D12_TEXTURE_COPY_TYPE_PLACED_FOOTPRINT};
+            dst.PlacedFootprint.Footprint = {.Format = footprint_format, .Width = layout.width,
+                .Height = layout.height, .Depth = layout.depth, .RowPitch = layout.row_pitch};
+            promoted = true;
+            if (layout.IsFootprint(dest_offset)) {
+                dst.pResource = buffer;
+                dst.PlacedFootprint.Offset = dest_offset;
+            } else {
+                dst.pResource = padded.Get();
+                dst.PlacedFootprint.Offset = tight[next_tight++].padded_offset;
+            }
+            commands->CopyTextureRegion(&dst, 0, 0, 0, &src, &box);
+        });
+        if (padded) {
+            TransitionBuffer(commands, padded.Get(), D3D12_RESOURCE_STATE_COPY_DEST,
+                             D3D12_RESOURCE_STATE_COPY_SOURCE);
+            for (const TightCopy& copy : tight) {
+                const CopyLayout& layout = copy.layout;
                 for (u32 z = 0; z < layout.depth; ++z) {
                     for (u32 row = 0; row < layout.rows; ++row) {
                         commands->CopyBufferRegion(
-                            buffer, dest_offset + z * layout.tight_slice +
+                            buffer, copy.dest_offset + z * layout.tight_slice +
                                         static_cast<u64>(row) * layout.row_bytes,
-                            transfer.Get(), z * layout.padded_slice +
-                                                static_cast<u64>(row) * layout.row_pitch,
+                            padded.Get(), copy.padded_offset + z * layout.padded_slice +
+                                              static_cast<u64>(row) * layout.row_pitch,
                             layout.row_bytes);
                     }
                 }
-                runtime->transfer_buffers.Release(std::move(transfer));
             }
+            runtime->transfer_buffers.Release(std::move(padded));
         }
         if (promoted) {
             DecayIfDefault(commands, buffer, D3D12_RESOURCE_STATE_COPY_DEST);

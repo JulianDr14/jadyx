@@ -14,7 +14,9 @@
 #include "core/file_sys/common_funcs.h"
 #include "core/file_sys/content_archive.h"
 #include "core/file_sys/control_metadata.h"
+#include "core/file_sys/nca_metadata.h"
 #include "core/file_sys/registered_cache.h"
+#include "core/file_sys/submission_package.h"
 #include "core/file_sys/vfs/vfs_real.h"
 #include "core/hle/service/filesystem/filesystem.h"
 #include "core/loader/loader.h"
@@ -29,7 +31,27 @@ void Apply(LibraryEntry& entry, LibraryCacheRecord&& record, bool icons) {
     if (icons) entry.icon = std::move(record.icon);
     entry.program_id = record.program_id;
     entry.build_id = record.build_id;
+    entry.add_on = record.add_on;
     entry.title_loaded = true;
+}
+
+/// Whether a package holds updates or DLC and no game. False when any of its metadata cannot be
+/// read (missing keys, a drive unplugged): hiding a game would be worse than listing an update.
+bool OnlyAddOns(const FileSys::VirtualFile& file) {
+    using FileSys::TitleType;
+    const FileSys::NSP package{file};
+    if (package.GetStatus() != Loader::ResultStatus::Success || package.IsExtractedType()) return false;
+    std::size_t listed = 0, read = 0;
+    for (const auto& item : package.GetFiles())
+        if (item && item->GetName().ends_with(".cnmt.nca")) ++listed;
+    for (const auto& [title, contents] : package.GetNCAs())
+        for (const auto& [kind, nca] : contents) {
+            const auto type = kind.first;
+            if (type != TitleType::Update && type != TitleType::AOC && type != TitleType::DeltaTitle &&
+                type != TitleType::DataPatch) return false;
+            if (kind.second == FileSys::ContentRecordType::Meta) ++read;
+        }
+    return read != 0 && read == listed;
 }
 
 std::uint64_t ContentStamp(const Content::Catalog& catalog, std::uint64_t program_id) {
@@ -51,7 +73,7 @@ void ReadLibraryMetadata(const std::filesystem::path& root, std::vector<LibraryE
     bool have_keys = false;
     for (auto& entry : entries) {
         if (stop.stop_requested()) break;
-        const auto stamp = IsStoragePath(entry.launch_path) ? 0 : LibraryCache::StampFor(root / entry.relative_path);
+        const auto stamp = IsStoragePath(entry.launch_path) ? entry.stamp : LibraryCache::StampFor(root / entry.relative_path);
         // A record stays valid until its own game's updates/DLC change, not anyone else's.
         if (auto record = cache.Load(entry.launch_path, stamp, language, options.icons);
             record && record->content == ContentStamp(catalog, record->program_id)) {
@@ -81,6 +103,14 @@ void ReadLibraryMetadata(const std::filesystem::path& root, std::vector<LibraryE
             LibraryCacheRecord record;
             FileSys::NACP control;
             const bool have_control = loader->ReadControlData(control) == Loader::ResultStatus::Success;
+            // The search of a drive finds updates and DLC too; the session drops them from the list.
+            // A game has control data, so only what may be one is opened again.
+            if (!have_control && IsDrivePath(entry.launch_path) && OnlyAddOns(file)) {
+                record.add_on = true;
+                cache.Store(entry.launch_path, stamp, language, record);
+                Apply(entry, std::move(record), options.icons);
+                continue;
+            }
             Settings::values.language_index =
                 have_control ? PickNacpLanguage(options.language, control) : options.language;
             std::string title;

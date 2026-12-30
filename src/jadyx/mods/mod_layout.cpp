@@ -5,6 +5,7 @@
 #include <algorithm>
 #include <array>
 #include <cstdio>
+#include <iterator>
 #include <map>
 #include <optional>
 #include <set>
@@ -159,6 +160,18 @@ bool IsSkylinePlugin(const std::vector<std::string_view>& steps) {
            SameName(steps[steps.size() - 2], "plugins") && SameName(Extension(steps.back()), ".nro");
 }
 
+/// A plugin with no romfs/skyline/plugins/ around it (the folders it does come in stay out of the
+/// mod's root). Not one under switch/: that is where homebrew programs go, which are .nro too.
+std::optional<Placement> PlaceLoosePlugin(const std::vector<std::string_view>& steps) {
+    if (!SameName(Extension(steps.back()), ".nro") || steps.back().starts_with('.')) return std::nullopt;
+    std::size_t folder = steps.size() - 1;
+    for (std::size_t i = 0; i < folder; ++i)
+        if (SameName(steps[i], "switch")) return std::nullopt;
+    if (folder > 0 && SameName(steps[folder - 1], "plugins")) --folder;
+    if (folder > 0 && SameName(steps[folder - 1], "skyline")) --folder;
+    return Placement{Join(steps, 0, folder), "romfs/skyline/plugins/" + std::string{steps.back()}, Plugin};
+}
+
 /// Made for ARCropolis: its mods folder (ultimate/mods/<mod>/...), its own config, or the formats
 /// packed in data.arc, which no RomFS has loose and so only ARCropolis can put in the game.
 bool ForArcropolis(const std::vector<std::string_view>& steps) {
@@ -205,6 +218,112 @@ bool IsDocument(std::string_view name) {
     return std::any_of(documents.begin(), documents.end(),
                        [&](std::string_view document) { return SameName(extension, document); });
 }
+
+/// An archive inside the archive, by its name.
+bool IsArchiveFile(std::string_view name) {
+    static constexpr std::array archives{".zip", ".rar", ".7z"};
+    const auto extension = Extension(name);
+    return std::any_of(archives.begin(), archives.end(),
+                       [&](std::string_view archive) { return SameName(extension, archive); });
+}
+
+/// Made for the game's PC version: a Windows program or library, or a folder or file name that
+/// game engines give only to what they build for Windows.
+bool ForPc(const std::vector<std::string_view>& steps) {
+    static constexpr std::array programs{".dll", ".exe", ".asi"};
+    const auto extension = Extension(steps.back());
+    if (std::any_of(programs.begin(), programs.end(), [&](std::string_view p) { return SameName(extension, p); }))
+        return true;
+    static constexpr std::array builds{"windowsnoeditor", "standalonewindows", "data_win32"};
+    return std::any_of(steps.begin(), steps.end(), [](std::string_view step) {
+        const auto name = Lowered(step);
+        return std::any_of(builds.begin(), builds.end(),
+                           [&](std::string_view build) { return name.find(build) != std::string::npos; });
+    });
+}
+
+/// Why there is no mod in an archive, when its files tell.
+ModNeed WhyNothing(const std::vector<ArchiveItem>& items) {
+    if (items.empty()) return ModNeed::None;
+    if (std::any_of(items.begin(), items.end(), [](const ArchiveItem& item) { return ForPc(Steps(item.path)); }))
+        return ModNeed::PcVersion;
+    const bool documents = std::all_of(items.begin(), items.end(), [](const ArchiveItem& item) {
+        const auto name = Steps(item.path).back();
+        return IsDocument(name) || name.starts_with('.');
+    });
+    return documents ? ModNeed::Documents : ModNeed::None;
+}
+
+/// What a save manager leaves in each backup it makes: the folder it is in is the save's root.
+constexpr std::string_view SaveManagerFile = "edizon_save_metadata.json";
+
+/// Saves with no save_data/ folder around them, known by their files: any .sav, the .dat and .bin
+/// names of games that have none, or what a save manager leaves beside them. The folder holding
+/// them is the save's root, unless it is one of the save's slots (slot_00/, 0/), which sit in the root. A slot's files without its folder say
+/// nothing of where they go and are left out. All that is under the root belongs to the save,
+/// pictures too, but the documents beside its files.
+class SavePlacer {
+public:
+    explicit SavePlacer(const std::vector<ArchiveItem>& items) {
+        std::set<std::string> slots; ///< Folders with a slot's caption, lower-cased.
+        for (const auto& item : items) {
+            const auto steps = Steps(item.path);
+            if (SameName(steps.back(), "caption.sav") || SameName(steps.back(), "caption.jpg"))
+                slots.insert(Lowered(Join(steps, 0, steps.size() - 1)));
+        }
+        for (const auto& item : items) {
+            if (!SafeRelativePath(item.path)) continue;
+            const auto steps = Steps(item.path);
+            if (SameName(steps.back(), SaveManagerFile)) {
+                roots.insert(Join(steps, 0, steps.size() - 1));
+                backup = true;
+                continue;
+            }
+            if (!IsSaveFile(steps.back())) continue;
+            std::size_t folder = steps.size() - 1;
+            const bool captioned = slots.contains(Lowered(Join(steps, 0, folder)));
+            const auto name = folder > 0 ? steps[folder - 1] : std::string_view{};
+            if (IsNumbered(name, "slot_", 2) || (captioned && IsNumbered(name, "", 1))) --folder;
+            else if (captioned) continue;
+            roots.insert(Join(steps, 0, folder));
+        }
+    }
+
+    std::optional<Placement> operator()(const std::vector<std::string_view>& steps) const {
+        if (steps.back().starts_with('.')) return std::nullopt; // what a Mac leaves in archives
+        if (SameName(steps.back(), SaveManagerFile)) return std::nullopt;
+        for (std::size_t i = 0; i < steps.size(); ++i) {
+            auto root = Join(steps, 0, i);
+            if (!roots.contains(root)) continue;
+            if (i + 1 == steps.size() && IsDocument(steps.back())) return std::nullopt;
+            return Placement{std::move(root), Join(steps, i, steps.size()), 0, false, true};
+        }
+        return std::nullopt;
+    }
+
+    /// A save manager made it, so it is a save for certain.
+    bool IsBackup() const {
+        return backup;
+    }
+
+private:
+    /// `prefix` and then exactly `digits` digits.
+    static bool IsNumbered(std::string_view name, std::string_view prefix, std::size_t digits) {
+        return name.size() == prefix.size() + digits && SameName(name.substr(0, prefix.size()), prefix) &&
+               std::all_of(name.begin() + static_cast<std::ptrdiff_t>(prefix.size()), name.end(),
+                           [](char c) { return c >= '0' && c <= '9'; });
+    }
+
+    static bool IsSaveFile(std::string_view name) {
+        if (name.starts_with('.')) return false;
+        return SameName(Extension(name), ".sav") || SameName(name, "userdata.dat") ||
+               (SameName(Extension(name), ".dat") && IsNumbered(Stem(name), "sg", 2)) ||
+               (SameName(Extension(name), ".bin") && IsNumbered(Stem(name), "file", 1));
+    }
+
+    std::set<std::string> roots;
+    bool backup{};
+};
 
 /// The folders right under `root` (a "" root is the top) and whether files other than documents
 /// sit in `root` itself.
@@ -305,19 +424,22 @@ std::vector<BareMod> GuessRomFs(const std::vector<std::string>& paths) {
 
 /// Archives with the game's own folders and no romfs/ around them, as many games' mods ship.
 /// Documents beside a mod's folders stay out (inside them they are the game's files), and a mod
-/// needs something that is not a document, so an archive of screenshots and readmes is no mod.
+/// needs something that is not a document, so an archive of screenshots and readmes is no mod; nor
+/// is, when its start is guessed, one of other archives.
 std::vector<BareMod> BareRomFs(const std::vector<std::string>& all, const std::vector<std::string>& romfs_top) {
     std::vector<std::string> paths;
     for (const auto& path : all)
         if (path.find('/') != std::string::npos || !IsDocument(path)) paths.push_back(path);
     auto mods = romfs_top.empty() ? GuessRomFs(paths) : MatchRomFs(paths, romfs_top);
-    std::erase_if(mods, [](BareMod& mod) {
+    std::erase_if(mods, [guessed = romfs_top.empty()](BareMod& mod) {
         auto& [root, files] = mod;
         std::erase_if(files, [&](const std::string& path) {
             const auto inside = std::string_view{path}.substr(root.empty() ? 0 : root.size() + 1);
             return inside.find('/') == std::string_view::npos && IsDocument(inside);
         });
-        return std::none_of(files.begin(), files.end(), [](const std::string& p) { return !IsDocument(p); });
+        return std::none_of(files.begin(), files.end(), [&](const std::string& path) {
+            return !IsDocument(path) && !(guessed && IsArchiveFile(path));
+        });
     });
     return mods;
 }
@@ -365,13 +487,7 @@ public:
             if (IsDocument(steps.back()) && !SameName(steps.back(), "preview.webp")) return std::nullopt;
             return Loose(steps, folder);
         }
-        if (SameName(Extension(steps.back()), ".nro")) {
-            std::size_t folder = steps.size() - 1;
-            if (folder > 0 && SameName(steps[folder - 1], "plugins")) --folder;
-            if (folder > 0 && SameName(steps[folder - 1], "skyline")) --folder;
-            return Placement{Join(steps, 0, folder), "romfs/skyline/plugins/" + std::string{steps.back()}, Plugin};
-        }
-        return std::nullopt;
+        return PlaceLoosePlugin(steps);
     }
 
 private:
@@ -443,12 +559,16 @@ LayoutPlan PlanLayout(const std::vector<ArchiveItem>& items, std::string_view ti
         }
         return result;
     };
+    const SavePlacer saves{items};
     char arcropolis[17];
     std::snprintf(arcropolis, sizeof(arcropolis), "%016llX", static_cast<unsigned long long>(ArcropolisTitle));
     if (SameName(title_id, arcropolis)) {
         auto result = plan(ArcropolisPlacer{items, title_id, archive_name});
+        if (result.candidates.empty() && saves.IsBackup()) result = plan(saves);
         if (result.candidates.empty()) result = plan(PlaceLoose);
         if (result.candidates.empty()) result = plan(PlaceSave);
+        if (result.candidates.empty()) result = plan(saves);
+        if (result.candidates.empty()) result.need = WhyNothing(items);
         return result; // The game has no other files loose in its RomFS.
     }
     if (std::any_of(items.begin(), items.end(), [](const ArchiveItem& item) {
@@ -460,14 +580,16 @@ LayoutPlan PlanLayout(const std::vector<ArchiveItem>& items, std::string_view ti
         if (placed && IsSkylinePlugin(steps)) placed->part = Plugin;
         return placed;
     });
-    // Plugins need a loader: one installed before, or one that comes with them.
-    const auto is_plugin = [](const LayoutFile& file) { return IsSkylinePlugin(Steps(file.from)); };
-    const bool brings_loader =
-        std::any_of(result.candidates.begin(), result.candidates.end(), [](const ModCandidate& candidate) {
-            return std::any_of(candidate.files.begin(), candidate.files.end(),
-                               [](const LayoutFile& file) { return SameName(file.to, "exefs/subsdk9"); });
-        });
-    if (!has_loader && !brings_loader) {
+    // Plugins need a loader: one installed before, or one that comes with them. Without it they are
+    // left out; false when nothing else is left.
+    const auto drop_plugins = [&] {
+        const auto is_plugin = [](const LayoutFile& file) { return IsSkylinePlugin(Steps(file.to)); };
+        const bool brings_loader =
+            std::any_of(result.candidates.begin(), result.candidates.end(), [](const ModCandidate& candidate) {
+                return std::any_of(candidate.files.begin(), candidate.files.end(),
+                                   [](const LayoutFile& file) { return SameName(file.to, "exefs/subsdk9"); });
+            });
+        if (has_loader || brings_loader) return true;
         bool plugins = false;
         std::erase_if(result.candidates, [&](ModCandidate& candidate) {
             if (!(candidate.parts & Plugin)) return false;
@@ -478,9 +600,17 @@ LayoutPlan PlanLayout(const std::vector<ArchiveItem>& items, std::string_view ti
             std::erase_if(candidate.files, is_plugin);
             return candidate.files.empty();
         });
-        if (plugins && result.candidates.empty()) return {{}, ModNeed::Skyline};
+        return !plugins || !result.candidates.empty();
+    };
+    if (!drop_plugins()) return {{}, ModNeed::Skyline};
+    if (result.candidates.empty() && saves.IsBackup()) result = plan(saves);
+    if (result.candidates.empty()) {
+        result = plan([](const std::vector<std::string_view>& steps) {
+            auto placed = PlaceLoose(steps);
+            return placed ? placed : PlaceLoosePlugin(steps);
+        });
+        if (!drop_plugins()) return {{}, ModNeed::Skyline};
     }
-    if (result.candidates.empty()) result = plan(PlaceLoose);
     if (result.candidates.empty()) result = plan(PlaceSave);
     if (result.candidates.empty()) {
         std::vector<std::string> paths;
@@ -490,7 +620,14 @@ LayoutPlan PlanLayout(const std::vector<ArchiveItem>& items, std::string_view ti
             paths.push_back(item.path);
             sizes[item.path] = item.size;
         }
-        for (auto& [root, files] : BareRomFs(paths, romfs_top)) {
+        auto bare = BareRomFs(paths, romfs_top);
+        // Files in the game's own folders are a mod for certain; a mod guessed from the archive's
+        // shape is not, so files known to be a save go first.
+        if (romfs_top.empty() || bare.empty()) result = plan(saves);
+        if (!result.candidates.empty()) return result;
+        const auto why = WhyNothing(items);
+        if (bare.empty() || (romfs_top.empty() && why == ModNeed::PcVersion)) return {{}, why};
+        for (auto& [root, files] : bare) {
             ModCandidate candidate;
             candidate.root = root;
             candidate.name = CandidateName(root, archive_name);
@@ -504,6 +641,65 @@ LayoutPlan PlanLayout(const std::vector<ArchiveItem>& items, std::string_view ti
                       [](const LayoutFile& a, const LayoutFile& b) { return a.to < b.to; });
             result.candidates.push_back(std::move(candidate));
         }
+    }
+    return result;
+}
+
+LayoutPlan PlanByName(const std::vector<ArchiveItem>& items, std::string_view archive_name,
+                      const std::vector<std::string>& romfs_files) {
+    // Only the names the archive has are looked up: a game can have hundreds of thousands of files.
+    std::map<std::string, std::vector<const std::string*>> places;
+    for (const auto& item : items) {
+        const auto name = Steps(item.path).back();
+        if (SafeRelativePath(item.path) && !IsDocument(name) && !name.starts_with('.')) places[Lowered(name)];
+    }
+    if (places.empty()) return {};
+    for (const auto& file : romfs_files) {
+        const auto it = places.find(Lowered(std::string_view{file}.substr(file.rfind('/') + 1)));
+        if (it != places.end()) it->second.push_back(&file);
+    }
+
+    std::map<std::string, ModCandidate> by_root;
+    for (const auto& item : items) {
+        const auto steps = Steps(item.path);
+        const auto name = steps.back();
+        if (IsDocument(name) || name.starts_with('.')) continue;
+        if (!SafeRelativePath(item.path)) return {};
+        auto found = places[Lowered(name)];
+        // The folder it comes in, then the one around it, until one place is left.
+        for (std::size_t up = 1; found.size() > 1 && up < steps.size(); ++up) {
+            const auto folder = steps[steps.size() - 1 - up];
+            std::erase_if(found, [&](const std::string* file) {
+                const auto there = Steps(*file);
+                return there.size() <= up || !SameName(there[there.size() - 1 - up], folder);
+            });
+        }
+        if (found.size() != 1) return {};
+        auto& candidate = by_root[Join(steps, 0, steps.size() - 1)];
+        candidate.files.push_back({item.path, "romfs/" + *found.front(), item.size});
+    }
+
+    // Folders with the same files are variants, one mod each; with none in common they are one mod.
+    std::set<std::string> targets;
+    bool variants = false;
+    for (const auto& [_, candidate] : by_root)
+        for (const auto& file : candidate.files) variants |= !targets.insert(Lowered(file.to)).second;
+    if (!variants && by_root.size() > 1) {
+        ModCandidate whole;
+        for (auto& [_, candidate] : by_root)
+            std::move(candidate.files.begin(), candidate.files.end(), std::back_inserter(whole.files));
+        by_root.clear();
+        by_root.emplace(std::string{}, std::move(whole));
+    }
+    LayoutPlan result;
+    for (auto& [root, candidate] : by_root) {
+        candidate.root = root;
+        candidate.name = CandidateName(root, archive_name);
+        candidate.parts = RomFs;
+        for (const auto& file : candidate.files) candidate.bytes += file.size;
+        std::sort(candidate.files.begin(), candidate.files.end(),
+                  [](const LayoutFile& a, const LayoutFile& b) { return a.to < b.to; });
+        result.candidates.push_back(std::move(candidate));
     }
     return result;
 }

@@ -6,6 +6,7 @@
 #include <d3d12.h>
 
 #include "video_core/engines/maxwell_3d.h"
+#include "video_core/renderer_d3d12/d3d12_primitive_topology.h"
 #include "video_core/renderer_d3d12/d3d12_vertex_layout.h"
 
 namespace Vulkan {
@@ -17,14 +18,6 @@ struct FixedPipelineState;
 namespace D3D12::MaxwellToD3D12 {
 
 using Maxwell = Tegra::Engines::Maxwell3D::Regs;
-
-/// Topology class for the PSO. Quads, fans and loops are rewritten as triangle or line lists
-/// by the draw (phase 4.3), so they map to their list class here.
-D3D12_PRIMITIVE_TOPOLOGY_TYPE PrimitiveTopologyType(Maxwell::PrimitiveTopology topology);
-
-/// Topology for IASetPrimitiveTopology, after the draw rewrote emulated ones. Patches take the
-/// control point count.
-D3D_PRIMITIVE_TOPOLOGY PrimitiveTopology(Maxwell::PrimitiveTopology topology, u32 patch_points);
 
 D3D12_COMPARISON_FUNC ComparisonFunc(Maxwell::ComparisonOp comparison);
 

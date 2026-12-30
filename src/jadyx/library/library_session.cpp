@@ -6,6 +6,7 @@
 
 #include "jadyx/amiibo/amiibo_store.h"
 #include "jadyx/app/boot_diag.h"
+#include "jadyx/game/screenshot_gallery.h"
 #include "jadyx/network/nextendo/service.h"
 
 namespace Jadyx {
@@ -43,6 +44,20 @@ PortalAmiibo AmiiboForPortal() {
         .remove_key = [store] { return store->RemoveKey(); },
     };
 }
+
+PortalGallery GalleryForPortal() {
+    const auto gallery = std::make_shared<const ScreenshotGallery>(ScreenshotFolder());
+    return {
+        .list = [gallery] {
+            std::vector<PortalCapture> captures;
+            for (const ScreenshotFile& file : gallery->List()) captures.push_back({file.name, file.bytes});
+            return captures;
+        },
+        .thumbnail = [gallery](const std::string& name) { return gallery->Thumbnail(name); },
+        .read = [gallery](const std::string& name) { return gallery->Read(name); },
+        .remove = [gallery](const std::string& name) { return gallery->Remove(name); },
+    };
+}
 } // namespace
 
 LibrarySession::LibrarySession(void* window_abi, unsigned swap_width, unsigned swap_height,
@@ -58,6 +73,7 @@ LibrarySession::LibrarySession(void* window_abi, unsigned swap_width, unsigned s
     network_portal.SetLogDirectory(Common::FS::GetEdenPath(Common::FS::EdenPath::LogDir));
     network_portal.SetLibrary(portal_library.View());
     network_portal.SetAmiibo(AmiiboForPortal());
+    network_portal.SetGallery(GalleryForPortal());
     network_portal.SetNextendo({.sign_in_url = [] { return Network::Nextendo::SignInUrl(); },
                                 .finish = [](const std::string& pasted) {
                                     return Network::Nextendo::CompleteSignIn(pasted);
@@ -191,12 +207,20 @@ std::optional<std::string> LibrarySession::Run() {
         HandlePin(on_game);
         SaveControllerChoices(now);
         if (actions & Refresh && !loading && !picker && !validation.valid()) StartScan();
-        // A USB drive connected after a scan that could not open one of the added folders.
-        else if (!loading && !picker && !validation.valid() && ConsumeRemovableStorageArrival() && !scan.error.empty()) {
-            WriteDiag("library: a USB drive arrived after an incomplete scan; rescanning");
+        // The setting changed: the drives' games come or go.
+        else if (!loading && !picker && !validation.valid() && usb_games != system_page.settings.find_usb_games) StartScan();
+        // A USB drive connected: search it, or retry an added folder the last scan could not open.
+        // It waits for a game's pages to close: they hold the game's place in the list.
+        else if (!loading && !picker && !validation.valid() && !game_options.open && !content_session &&
+                 !missing_content && !configuration.busy && ConsumeRemovableStorageArrival() &&
+                 (usb_games || !scan.error.empty())) {
+            WriteDiag("library: a USB drive arrived; rescanning");
             StartScan();
         }
         MergeMetadata();
+        // Like a drive's arrival, it waits for a game's pages to close.
+        if (!loading && !picker && !validation.valid() && !game_options.open && !content_session &&
+            !missing_content && !configuration.busy) DropAddOns();
         ScheduleMetadata();
         actions = 0;
         if (resize) {

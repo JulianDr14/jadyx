@@ -937,7 +937,13 @@ private:
         const bool import = HasImportTile(view.filter);
         const std::size_t count = shelf.size() + (import ? 1 : 0);
         Type(Tr(T::FullCollection), TypeRole::HeadlineLarge, Margin, ShelfHeadingTop - 6, 560, Palette::Text);
-        Type(TitlesCount(shelf.size()), TypeRole::Body, Margin, ShelfHeadingTop + 46, 400, Palette::TextSecondary);
+        const std::wstring titles = TitlesCount(shelf.size());
+        Type(titles, TypeRole::Body, Margin, ShelfHeadingTop + 46, 400, Palette::TextSecondary);
+        // Why a game did not start, as Home says next to its buttons.
+        if (!view.notice.empty()) {
+            const float notice_x = Margin + MeasureType(titles, TypeRole::Body) + 24;
+            Type(view.notice, TypeRole::Body, notice_x, ShelfHeadingTop + 46, 1280 - Margin - notice_x, Palette::Warning);
+        }
         const std::vector<std::wstring_view> filters{Tr(T::FilterAll),    Tr(T::FilterPlayed), Tr(T::FilterAlphabetical),
                                                      Tr(T::FilterPinned), Tr(T::FilterRecent), Tr(T::FilterPulse)};
         const auto active = static_cast<std::size_t>(view.filter);
@@ -1477,6 +1483,7 @@ private:
                 case SystemPage::PulseSessions: item.kind = Kind::Toggle; item.on = settings.pulse_sessions; break;
                 case SystemPage::PlayTime: item.kind = Kind::Toggle; item.on = settings.track_play_time; break;
                 case SystemPage::OfflineMode: item.kind = Kind::Toggle; item.on = settings.offline_mode; break;
+                case SystemPage::UsbGames: item.kind = Kind::Toggle; item.on = settings.find_usb_games; break;
                 default: break;
                 }
                 rows.push_back(std::move(item));
@@ -1877,7 +1884,10 @@ private:
             const float y = OnlineTop, h = 212;
             Round(lx, y, lw, h, 18, Palette::Surface, 0.86f);
             Outline(lx + 0.5f, y + 0.5f, lw - 1, h - 1, 18, 0xffffff, 0.06f);
-            DrawNetworkSwitch(page, lx + 16, y + 14);
+            if (Network::Nextendo::ServiceAvailable)
+                DrawNetworkSwitch(page, lx + 16, y + 14);
+            else
+                Type(Upper(Tr(T::NetRooms)), TypeRole::Caps, lx + 24, y + 22, 260, Palette::TextSecondary);
             // The state as a lit dot and a word, top right: white inside a room, amber when the
             // last attempt failed, grey otherwise.
             const bool joined = status.phase == Online::Phase::Joined;
@@ -2574,7 +2584,7 @@ private:
         x += ControlPrompt(Navigation::Play, Tr(play), x, y);
         x += ControlPrompt(Navigation::Pin, Tr(page.host ? T::OnlineModeJoin : T::OnlineModeHost), x, y);
         if (!page.host) x += ControlPrompt(Navigation::Rescan, Tr(T::OnlineRefresh), x, y);
-        x += ControlPrompt(Navigation::Triggers, Tr(T::NetNextendo), x, y);
+        if (Network::Nextendo::ServiceAvailable) x += ControlPrompt(Navigation::Triggers, Tr(T::NetNextendo), x, y);
         x += ControlPrompt(Navigation::Back, Tr(T::Back), x, y);
         OnlineFooterNotice(view, x, y);
     }

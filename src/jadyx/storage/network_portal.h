@@ -3,6 +3,7 @@
 #pragma once
 
 #include <chrono>
+#include <filesystem>
 #include <memory>
 #include <functional>
 #include <cstdint>
@@ -67,7 +68,7 @@ struct PortalStatus {
 
 /// What a phone's camera opens to reach the portal already paired: the console draws it as a QR
 /// code (ui/qr_code.h) beside the typed code. "<url>/#pair=<code>", plus "&open=<tab>" to show a
-/// tab of the page once paired ("games", "amiibo", "nextendo", "system"). The code rides in the
+/// tab of the page once paired ("games", "amiibo", "gallery", "nextendo", "system"). The code rides in the
 /// fragment, which browsers never send, and the page takes it out of the address bar at once.
 /// "" when no code can pair right now: the portal is stopped or its code expired.
 std::string PortalPairingLink(const PortalStatus& status, std::string_view open = {});
@@ -97,6 +98,8 @@ struct PortalLibrary {
     std::function<std::pair<std::uint64_t, std::uint64_t>()> progress;      ///< installed MiB, total MiB
     /// Zips the game's save into the string; returns an error word ("no_save" when there is none).
     std::function<std::string(std::uint64_t, std::string&)> save_export;
+    /// The game's shader list file, empty when it has none yet.
+    std::function<std::filesystem::path(std::uint64_t)> shaders_export;
 };
 
 struct PortalAmiiboFile {
@@ -114,6 +117,21 @@ struct PortalAmiibo {
     std::function<std::string(const std::string& name)> remove;
     std::function<std::string(const std::string& bytes)> set_key;
     std::function<std::string()> remove_key;
+};
+
+struct PortalCapture {
+    std::string name;
+    std::uint64_t bytes{};
+};
+
+/// The player's in-game screenshots (game/screenshot_gallery.h). Every callback runs on a portal
+/// worker, must be thread safe and must outlive the server. The name comes from the browser: the
+/// callbacks check it, and nothing here says where the files live on the console.
+struct PortalGallery {
+    std::function<std::vector<PortalCapture>()> list;                              ///< newest first
+    std::function<std::optional<std::string>(const std::string& name)> thumbnail; ///< JPEG bytes
+    std::function<std::optional<std::string>(const std::string& name)> read;      ///< PNG bytes
+    std::function<std::string(const std::string& name)> remove; ///< error word, "" on success
 };
 
 /// The Nextendo sign-in, finished from the browser (network/nextendo/service.h): the console has
@@ -158,6 +176,8 @@ public:
     void SetLibrary(PortalLibrary library);
     // Configure the amiibo files before Start; without them the amiibo routes answer 503.
     void SetAmiibo(PortalAmiibo amiibo);
+    // Configure the screenshots before Start; without them the gallery routes answer 503.
+    void SetGallery(PortalGallery gallery);
     // Configure the Nextendo sign-in before Start; without it its routes answer 503.
     void SetNextendo(PortalNextendo nextendo);
     bool BlockForLocalOperation();

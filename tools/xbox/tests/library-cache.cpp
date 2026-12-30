@@ -56,6 +56,13 @@ int main() {
     record.display_version.clear();
     check(cache.Store(game, 7, 14, record));
     check(cache.Load(game, 7, 14, false)->display_version.empty());
+    // An update or DLC package is remembered as one until the file at its path changes.
+    check(!cache.Load(game, 7, 14, false)->add_on);
+    LibraryCacheRecord add_on;
+    add_on.add_on = true;
+    check(cache.Store(game, LibraryCache::Stamp(100, 5), 14, add_on));
+    check(cache.Load(game, LibraryCache::Stamp(100, 5), 14, false)->add_on);
+    check(!cache.Load(game, LibraryCache::Stamp(101, 5), 14, false) && !cache.Load(game, LibraryCache::Stamp(100, 6), 14, false));
     // Old-format records are a miss and will be read again from the game.
     for (const auto& item : std::filesystem::directory_iterator{root / "cache"}) {
         std::fstream out{item.path(), std::ios::in | std::ios::out | std::ios::binary};
