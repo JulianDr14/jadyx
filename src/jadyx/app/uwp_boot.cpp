@@ -390,10 +390,13 @@ void RunBootWorker(const Jadyx::BootSurface& surface, const std::optional<std::s
         boot_status.store(rc);
         WriteDiag("RunHeadlessBoot returned " + std::to_string(rc) + " | " + MemoryReport());
     } catch (winrt::hresult_error const& e) {
+        boot_status.store(2); // the library says the game did not start
         WriteDiag("winrt::hresult_error: " + winrt::to_string(e.message()));
     } catch (std::exception const& e) {
+        boot_status.store(2);
         WriteDiag(std::string("std::exception: ") + e.what());
     } catch (...) {
+        boot_status.store(2);
         WriteDiag("unknown exception in RunHeadlessBoot");
     }
     if (kept_before) {

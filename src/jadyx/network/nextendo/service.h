@@ -24,6 +24,8 @@
 namespace Jadyx::Network::Nextendo {
 
 /// Starts the worker: a stored sign-in resumes and the cached catalog loads. Once, at start.
+/// Does nothing while Nextendo is not offered (ServiceAvailable): every state here stays at its
+/// default, off and signed out.
 void StartWorker();
 /// Stops the worker and turns Nextendo off for the emulated services. The app is closing; the
 /// server drops the presence by itself 90 s after the last one.

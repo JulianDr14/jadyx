@@ -108,6 +108,7 @@ add_executable(jadyx WIN32
     i18n/locales/en.cpp
     i18n/locales/es.cpp
     i18n/locales/pt_br.cpp
+    i18n/locales/fr.cpp
     ui/ui_text.h
     # Settings > System and the library's on-disk metadata cache.
     settings/system_settings.h
@@ -156,6 +157,8 @@ add_executable(jadyx WIN32
     game/game_menu_surface.h
     game/game_screenshot.cpp
     game/game_screenshot.h
+    game/screenshot_gallery.cpp
+    game/screenshot_gallery.h
     # Per-game options and cheats: local files, the online database, hot changes in game.
     content/content_model.h
     content/content_inspector.cpp
@@ -222,6 +225,7 @@ add_executable(jadyx WIN32
     mods/mod_layout.h
     mods/mod_log.cpp
     mods/mod_log.h
+    mods/mod_missing.h
     mods/mod_manifest.cpp
     mods/mod_manifest.h
     mods/mod_model.h

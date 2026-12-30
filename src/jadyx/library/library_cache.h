@@ -31,6 +31,7 @@ struct LibraryCacheRecord {
     /// Content::ApplicationStamp of the game's updates/DLC when it was read; the reader compares
     /// it, so new content refreshes that game alone.
     std::uint64_t content{};
+    bool add_on{}; ///< The package holds only an update or DLC.
 };
 
 class LibraryCache {
@@ -52,6 +53,9 @@ public:
     /// Identity of an internal game file (size and write time), 0 when unknown: external files
     /// are only reachable through brokered storage calls too slow to make per game per page.
     [[nodiscard]] static std::uint64_t StampFor(const std::filesystem::path& file);
+
+    /// The same from a size and write time already at hand; never 0.
+    [[nodiscard]] static std::uint64_t Stamp(std::uint64_t size, std::uint64_t write_time);
 
     [[nodiscard]] const std::filesystem::path& Directory() const { return directory; }
 

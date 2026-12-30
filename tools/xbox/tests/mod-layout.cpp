@@ -144,6 +144,35 @@ int main() {
         Check(plan.candidates.size() == 1 && plan.candidates[0].save && plan.need == ModNeed::None, "save");
         Check(Targets(plan.candidates[0]) == V{"mii/mii_0.bin", "system_data.bin"}, "save root");
         Check(plan.candidates[0].name == "Full Save", "save name");
+        // Saves known by their files, in the author's folder or loose; variants side by side.
+        auto found = Plan({"100 Save/game_data.sav", "100 Save/option_data.sav", "100 Save/read me.txt",
+                           "__MACOSX/100 Save/._game_data.sav"}).candidates;
+        Check(found.size() == 1 && found[0].save && found[0].name == "100 Save" &&
+                  Targets(found[0]) == V{"game_data.sav", "option_data.sav"}, "save by its files");
+        found = Plan({"All/A/game_data.sav", "All/B/game_data.sav"}).candidates;
+        Check(found.size() == 2 && found[0].save && found[1].save && found[1].name == "B", "save variants");
+        // Slot folders sit in the save's root, beside its other folders, pictures included.
+        found = Plan({"Full/slot_01/progress.sav", "Full/slot_01/caption.sav", "Full/album/000_Photo.jpg",
+                      "Full/storage/key.dat", "Full/cover.png"}).candidates;
+        Check(found.size() == 1 && found[0].save && found[0].name == "Full" &&
+                  Targets(found[0]) == V{"album/000_Photo.jpg", "slot_01/caption.sav", "slot_01/progress.sav",
+                                         "storage/key.dat"}, "save slots");
+        found = Plan({"slot_00/progress.sav"}, "Slot.zip").candidates;
+        Check(found.size() == 1 && Targets(found[0]) == V{"slot_00/progress.sav"}, "save slot alone");
+        found = Plan({"0/game_data.sav", "0/caption.jpg"}).candidates;
+        Check(found.size() == 1 && Targets(found[0]) == V{"0/caption.jpg", "0/game_data.sav"}, "numbered slot");
+        // A slot's files without its folder: no telling which slot they are.
+        for (const auto& c : Plan({"progress.sav", "caption.sav"}).candidates) Check(!c.save, "slot without folder");
+        // The save that has no .sav, with what is beside its folder left out.
+        found = Plan({"100% save/amiibo.jpg", "100% save/mk/sg00.dat", "100% save/mk/rp0011.dat",
+                      "100% save/mk/ghostlist.dat"}).candidates;
+        Check(found.size() == 1 && found[0].save && Targets(found[0]) == V{"ghostlist.dat", "rp0011.dat", "sg00.dat"},
+              "dat save");
+        found = Plan({"userdata.dat"}).candidates;
+        Check(found.size() == 1 && found[0].save && Targets(found[0]) == V{"userdata.dat"}, "lone dat save");
+        // A .sav among the game's own folders is the mod's.
+        Check(!PlanLayout({{"Chara/a.sav", 10}, {"Chara/b.szs", 10}}, Game, "x.zip", {"chara"}).candidates.at(0).save,
+              "sav inside a mod");
         // Mods with a save/ folder of the game's stay mods.
         Check(!Plan({"Mod/romfs/save/a.bin"}).candidates[0].save, "romfs save folder");
     }
@@ -208,6 +237,59 @@ int main() {
         Check(mods.size() == 1 && mods[0].parts == ExeFs, "loader");
         // Anything else is still no mod.
         Check(arc({"readme.txt", "shots/a.png"}).empty(), "not a mod");
+    }
+    {
+        // Saves known by a numbered .bin, and backups of a save manager, whatever their files are.
+        auto found = Plan({"My save/File1.bin", "My save/Common.bin"}).candidates;
+        Check(found.size() == 1 && found[0].save && Targets(found[0]) == V{"Common.bin", "File1.bin"}, "numbered bin");
+        found = Plan({"Game/B/GameData.bin", "Game/B/edizon_save_metadata.json"}).candidates;
+        Check(found.size() == 1 && found[0].save && found[0].name == "B" && Targets(found[0]) == V{"GameData.bin"},
+              "save manager backup");
+    }
+    {
+        // A plugin alone goes with the plugins when something runs it; a homebrew program never does.
+        const auto lone = [](std::vector<std::string> paths, bool loader) {
+            std::vector<ArchiveItem> items;
+            for (auto& path : paths) items.push_back({std::move(path), 10});
+            return PlanLayout(items, Game, "Pack.zip", {"model"}, loader);
+        };
+        const auto plan = lone({"Codes v2/libcodes.nro", "Codes v2/readme.txt"}, true);
+        Check(plan.candidates.size() == 1 && plan.candidates[0].parts == Plugin && !plan.candidates[0].save &&
+                  Targets(plan.candidates[0]) == V{"romfs/skyline/plugins/libcodes.nro"},
+              "lone plugin");
+        const auto refused = lone({"Codes v2/libcodes.nro"}, false);
+        Check(refused.candidates.empty() && refused.need == ModNeed::Skyline, "lone plugin without a loader");
+        const auto homebrew = lone({"switch/app.nro"}, true);
+        Check(homebrew.candidates.empty() && homebrew.need == ModNeed::None, "homebrew");
+    }
+    {
+        // Why there is nothing to install.
+        Check(Plan({"readme.txt", "shots/a.png"}).need == ModNeed::Documents, "documents");
+        Check(Plan({"Content/WindowsNoEditor/a_P.pak"}).need == ModNeed::PcVersion &&
+                  Plan({"x/mod.dll", "x/a.dat"}).candidates.empty(),
+              "PC version");
+        const auto nested = Plan({"30.rar", "60.rar", "readme.txt"});
+        Check(nested.candidates.empty() && nested.need == ModNeed::None, "archives are no romfs");
+        Check(!Plan({"Model/a.zip", "Model/b.bin", "UI/c.bin"}).candidates.empty(), "archives beside files");
+    }
+    {
+        // Loose files over the game's of the same name: all of them certain, or none.
+        const V game{"Kart/Red/kart.szs", "Kart/Blue/kart.szs", "Kart/Common/Parts.bin", "Audio/song.bars"};
+        const auto by_name = [&](std::vector<std::string> paths) {
+            std::vector<ArchiveItem> items;
+            for (auto& path : paths) items.push_back({std::move(path), 10});
+            return PlanByName(items, "Pack.zip", game).candidates;
+        };
+        auto found = by_name({"Mod/parts.bin", "Mod/readme.txt", "Mod/music/song.bars"});
+        Check(found.size() == 1 && found[0].name == "Pack" && found[0].bytes == 20 && found[0].parts == RomFs &&
+                  Targets(found[0]) == V{"romfs/Audio/song.bars", "romfs/Kart/Common/Parts.bin"},
+              "by name");
+        Check(by_name({"kart.szs"}).empty() && by_name({"Green/kart.szs"}).empty(), "two places");
+        found = by_name({"Mod/blue/kart.szs"});
+        Check(found.size() == 1 && Targets(found[0]) == V{"romfs/Kart/Blue/kart.szs"}, "told apart by folder");
+        Check(by_name({"song.bars", "other.bin"}).empty() && by_name({"readme.txt"}).empty(), "one unknown file");
+        found = by_name({"Loud/song.bars", "Quiet/song.bars"});
+        Check(found.size() == 2 && found[0].name == "Loud" && found[1].name == "Quiet", "variants by name");
     }
     {
         Check(SafeRelativePath("a/b.txt"), "safe");

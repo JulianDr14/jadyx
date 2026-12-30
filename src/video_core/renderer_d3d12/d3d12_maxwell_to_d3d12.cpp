@@ -85,65 +85,6 @@ DXGI_FORMAT Pick(const FormatRow& row, Type type, u32 components) {
 
 } // Anonymous namespace
 
-D3D12_PRIMITIVE_TOPOLOGY_TYPE PrimitiveTopologyType(Maxwell::PrimitiveTopology topology) {
-    switch (topology) {
-    case Maxwell::PrimitiveTopology::Points:
-        return D3D12_PRIMITIVE_TOPOLOGY_TYPE_POINT;
-    case Maxwell::PrimitiveTopology::Lines:
-    case Maxwell::PrimitiveTopology::LineLoop:
-    case Maxwell::PrimitiveTopology::LineStrip:
-    case Maxwell::PrimitiveTopology::LinesAdjacency:
-    case Maxwell::PrimitiveTopology::LineStripAdjacency:
-        return D3D12_PRIMITIVE_TOPOLOGY_TYPE_LINE;
-    case Maxwell::PrimitiveTopology::Patches:
-        return D3D12_PRIMITIVE_TOPOLOGY_TYPE_PATCH;
-    case Maxwell::PrimitiveTopology::Triangles:
-    case Maxwell::PrimitiveTopology::TriangleStrip:
-    case Maxwell::PrimitiveTopology::TriangleFan:
-    case Maxwell::PrimitiveTopology::Quads:
-    case Maxwell::PrimitiveTopology::QuadStrip:
-    case Maxwell::PrimitiveTopology::Polygon:
-    case Maxwell::PrimitiveTopology::TrianglesAdjacency:
-    case Maxwell::PrimitiveTopology::TriangleStripAdjacency:
-        return D3D12_PRIMITIVE_TOPOLOGY_TYPE_TRIANGLE;
-    }
-    return D3D12_PRIMITIVE_TOPOLOGY_TYPE_TRIANGLE;
-}
-
-D3D_PRIMITIVE_TOPOLOGY PrimitiveTopology(Maxwell::PrimitiveTopology topology, u32 patch_points) {
-    switch (topology) {
-    case Maxwell::PrimitiveTopology::Points:
-        return D3D_PRIMITIVE_TOPOLOGY_POINTLIST;
-    case Maxwell::PrimitiveTopology::Lines:
-    case Maxwell::PrimitiveTopology::LineLoop:
-        return D3D_PRIMITIVE_TOPOLOGY_LINELIST;
-    case Maxwell::PrimitiveTopology::LineStrip:
-        return D3D_PRIMITIVE_TOPOLOGY_LINESTRIP;
-    case Maxwell::PrimitiveTopology::TriangleStrip:
-        return D3D_PRIMITIVE_TOPOLOGY_TRIANGLESTRIP;
-    case Maxwell::PrimitiveTopology::LinesAdjacency:
-        return D3D_PRIMITIVE_TOPOLOGY_LINELIST_ADJ;
-    case Maxwell::PrimitiveTopology::LineStripAdjacency:
-        return D3D_PRIMITIVE_TOPOLOGY_LINESTRIP_ADJ;
-    case Maxwell::PrimitiveTopology::TrianglesAdjacency:
-        return D3D_PRIMITIVE_TOPOLOGY_TRIANGLELIST_ADJ;
-    case Maxwell::PrimitiveTopology::TriangleStripAdjacency:
-        return D3D_PRIMITIVE_TOPOLOGY_TRIANGLESTRIP_ADJ;
-    case Maxwell::PrimitiveTopology::Patches: {
-        const u32 points = std::clamp<u32>(patch_points, 1, 32);
-        return static_cast<D3D_PRIMITIVE_TOPOLOGY>(
-            D3D_PRIMITIVE_TOPOLOGY_1_CONTROL_POINT_PATCHLIST + points - 1);
-    }
-    case Maxwell::PrimitiveTopology::Triangles:
-    case Maxwell::PrimitiveTopology::TriangleFan:
-    case Maxwell::PrimitiveTopology::Quads:
-    case Maxwell::PrimitiveTopology::QuadStrip:
-    case Maxwell::PrimitiveTopology::Polygon:
-        return D3D_PRIMITIVE_TOPOLOGY_TRIANGLELIST;
-    }
-    return D3D_PRIMITIVE_TOPOLOGY_TRIANGLELIST;
-}
-
 D3D12_COMPARISON_FUNC ComparisonFunc(Maxwell::ComparisonOp comparison) {
     switch (comparison) {
     case Maxwell::ComparisonOp::Never_D3D:

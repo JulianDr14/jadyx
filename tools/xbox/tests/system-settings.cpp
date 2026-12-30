@@ -163,6 +163,13 @@ int main() {
           !page.settings.offline_mode && SystemRowValue(page, SystemPage::OfflineMode) == L"No");
     check(HandleSystemInput(page, SystemInput::Right) == SystemPageEffect::Changed &&
           page.settings.offline_mode);
+    // USB drives are searched unless the player turns it off.
+    check(HandleSystemInput(page, SystemInput::Down) == SystemPageEffect::None &&
+          page.selected == SystemPage::UsbGames && page.settings.find_usb_games);
+    check(HandleSystemInput(page, SystemInput::Confirm) == SystemPageEffect::Changed &&
+          !page.settings.find_usb_games && SystemRowValue(page, SystemPage::UsbGames) == L"No");
+    check(HandleSystemInput(page, SystemInput::Confirm) == SystemPageEffect::Changed &&
+          page.settings.find_usb_games);
     // Save backup: off until a games folder is chosen; without one it only says where to add it.
     check(HandleSystemInput(page, SystemInput::Down) == SystemPageEffect::None &&
           page.selected == SystemPage::SaveBackup && page.save_backup.empty());

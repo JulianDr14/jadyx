@@ -104,6 +104,8 @@ std::array<std::string, 128> diagnostic_history;
 // Fixed 32 MiB, no retained resource references; truncation/overwrites reported on dump.
 std::array<std::array<char, 512>, 65536> diagnostic_details{};
 u64 detail_sequence{};
+// Details not recorded because the ring would have overwritten one the GPU had not finished.
+u64 details_dropped{};
 u64 diagnostic_sequence{};
 std::atomic_flag diagnostic_dumped{};
 std::atomic<AppMemoryQuery> app_memory_query{nullptr};
@@ -127,6 +129,7 @@ void SetDredEnabled(bool enabled) {
     std::scoped_lock lock{diagnostic_mutex};
     diagnostic_sequence = 0;
     detail_sequence = 0;
+    details_dropped = 0;
     diagnostic_history.fill({});
 }
 
@@ -135,6 +138,20 @@ bool GpuDiagnosticsEnabled() { return dred_enabled; }
 u64 TraceGpuDetail(std::string_view description) {
     if (!dred_enabled) return 0;
     std::scoped_lock lock{diagnostic_mutex};
+    // With GPU breadcrumbs, keep every detail the GPU has not finished: after a hang the CPU goes
+    // on recording lists the GPU never runs, and they would overwrite the command that hung.
+    if (breadcrumb_values != nullptr && detail_sequence >= diagnostic_details.size()) {
+        const u64 oldest = detail_sequence - diagnostic_details.size();
+        const u32 token = breadcrumb_values[1];
+        u64 finished = (detail_sequence & ~u64{0xFFFFFFFF}) | token;
+        if (finished > detail_sequence) {
+            finished -= u64{1} << 32;
+        }
+        if (token == 0 || oldest >= finished) {
+            ++details_dropped;
+            return 0;
+        }
+    }
     const u64 sequence = detail_sequence++;
     auto& entry = diagnostic_details[sequence % diagnostic_details.size()];
     const size_t length = std::min(description.size(), entry.size() - 1);
@@ -410,7 +427,7 @@ void Device::LogDebugMessages() {
     }
     constexpr u32 MAX_LOGGED = 500;
     const u64 count = info_queue->GetNumStoredMessages();
-    for (u64 index = 0; index < count && debug_messages_logged < MAX_LOGGED; ++index) {
+    for (u64 index = 0; index < count; ++index) {
         SIZE_T size = 0;
         if (FAILED(info_queue->GetMessage(index, nullptr, &size)) || size == 0) {
             continue;
@@ -435,6 +452,13 @@ void Device::LogDebugMessages() {
         // cannot fill the limit before the error that matters.
         constexpr u64 MAX_PER_ID = 8;
         const u64 seen = ++debug_message_counts[static_cast<u32>(message->ID)];
+        // Kept past every limit: an error rarely removes the device at once.
+        if (seen == 1 && message->Severity <= D3D12_MESSAGE_SEVERITY_ERROR) {
+            debug_errors.emplace(static_cast<u32>(message->ID), text);
+        }
+        if (debug_messages_logged >= MAX_LOGGED) {
+            continue;
+        }
         if (seen > MAX_PER_ID) {
             if (seen % 1024 == 0) {
                 LOG_INFO(Render, "D3D12 debug layer [{}]: seen {} times", static_cast<u32>(message->ID),
@@ -466,6 +490,21 @@ void Device::LogDebugMessages() {
         }
     }
     info_queue->ClearStoredMessages();
+}
+
+void Device::LogDebugErrorSummary() const {
+    const Common::BugTracker::TapMute bug_tracker_mute;
+    if (!info_queue) {
+        LOG_CRITICAL(Render, "D3D12: no API validation in this run. On PC, repeat it with "
+                             "debug_layer=1 first: an invalid call can hang the GPU much later");
+        return;
+    }
+    LOG_CRITICAL(Render, "D3D12 debug layer: {} different errors before the removal{}",
+                 debug_errors.size(), debug_errors.empty() ? "" : ", rule them out first:");
+    for (const auto& [id, text] : debug_errors) {
+        LOG_CRITICAL(Render, "D3D12 debug layer error [{}] seen {} times, first: {}", id,
+                     debug_message_counts.at(id), text);
+    }
 }
 
 namespace {
@@ -610,6 +649,8 @@ void Device::ReportDeviceRemoved() {
     LogDebugMessages();
 
     DumpDeviceDiagnostics(device.Get());
+    // Last, so it is not lost above the dump.
+    LogDebugErrorSummary();
     Common::BugTracker::RequestFlush();
 }
 
@@ -925,8 +966,10 @@ void DumpDeviceDiagnostics(ID3D12Device* device) {
                          diagnostic_history[i % diagnostic_history.size()]);
         const u64 detail_first = detail_sequence > diagnostic_details.size()
                                      ? detail_sequence - diagnostic_details.size() : 0;
-        LOG_CRITICAL(Render, "D3D12 GPU details: {} total, {} overwritten; entries max 511 bytes",
-                     detail_sequence, detail_first);
+        LOG_CRITICAL(Render,
+                     "D3D12 GPU details: {} total, {} overwritten, {} dropped to keep unfinished "
+                     "ones; entries max 511 bytes",
+                     detail_sequence, detail_first, details_dropped);
         {
             const Common::BugTracker::TapMute detail_mute;
             for (u64 i = detail_first; i < detail_sequence; ++i) {

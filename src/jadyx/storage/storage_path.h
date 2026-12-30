@@ -10,6 +10,9 @@ namespace Jadyx {
 inline constexpr std::string_view StoragePrefix = "jadyx-usb:/";
 inline constexpr std::string_view GameTokenPrefix = "jadyx-games-";
 inline constexpr std::string_view ContentTokenPrefix = "jadyx-content-";
+/// A whole USB drive the library searches by itself (its letter follows). Not a folder the player
+/// added: the file manager does not list it and it never holds save copies or updates.
+inline constexpr std::string_view DriveTokenPrefix = "jadyx-drive-";
 struct StoragePath {
     std::string token;
     std::string relative;
@@ -17,8 +20,15 @@ struct StoragePath {
 inline bool IsGameToken(std::string_view token) {
     return token.starts_with(GameTokenPrefix);
 }
+inline bool IsDriveToken(std::string_view token) {
+    return token.starts_with(DriveTokenPrefix);
+}
+/// A game the search of the USB drives found, not one from a folder the player added.
+inline bool IsDrivePath(std::string_view path) {
+    return path.starts_with(StoragePrefix) && IsDriveToken(path.substr(StoragePrefix.size()));
+}
 inline bool IsSourceToken(std::string_view token) {
-    return IsGameToken(token) || token.starts_with(ContentTokenPrefix);
+    return IsGameToken(token) || token.starts_with(ContentTokenPrefix) || IsDriveToken(token);
 }
 inline bool IsStoragePath(std::string_view path) {
     return path.starts_with(StoragePrefix);

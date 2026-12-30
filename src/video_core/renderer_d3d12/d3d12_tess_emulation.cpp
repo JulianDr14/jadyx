@@ -501,7 +501,7 @@ D3D12_PRIMITIVE_TOPOLOGY TessEmulation::Draw(CommandStream* cmd,
     };
     cmd->IASetIndexBuffer(&index_view);
     const D3D12_PRIMITIVE_TOPOLOGY topology =
-        pipeline.TessPlan().domain == static_cast<u32>(Shader::TessPrimitive::Isolines)
+        pipeline.TopologyType() == D3D12_PRIMITIVE_TOPOLOGY_TYPE_LINE
             ? D3D_PRIMITIVE_TOPOLOGY_LINELIST
             : D3D_PRIMITIVE_TOPOLOGY_TRIANGLELIST;
     cmd->IASetPrimitiveTopology(topology);

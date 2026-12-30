@@ -148,6 +148,15 @@ RasterizerD3D12::~RasterizerD3D12() {
     buffer_runtime.SetVertexLayout(nullptr);
 }
 
+bool RasterizerD3D12::CanDeferDraw(const GraphicsPipeline& pipeline) const {
+    const auto& regs = maxwell3d->regs;
+    return GetPipelineDefer() && !pipeline.TessPlan().Active() && !pipeline.Layout().StreamOutput() &&
+           // Faces with stencil state of their own take a second PSO (DrawStencilFaces).
+           (regs.stencil_enable == 0 || regs.stencil_two_side_enable == 0) &&
+           !glitch_hunt.Capturing() && !material_trace.Active() &&
+           !VideoCommon::FullCapture::Active() && !GpuDiagnosticsEnabled();
+}
+
 bool RasterizerD3D12::WaitPendingPipeline(GraphicsPipeline* pipeline, u32 vertices,
                                           u32 instances, bool indexed) {
     // Still building on a worker (async_pipelines, pso_budget): skipped, unless the draw matters
@@ -197,6 +206,8 @@ bool RasterizerD3D12::WaitPendingPipeline(GraphicsPipeline* pipeline, u32 vertic
     }
     CountPendingDraw(action);
     if (action == PendingDrawAction::Skip) {
+        // Missing from the picture until it is built: ahead of builds nothing has drawn with yet.
+        pipeline->PromoteBuild();
         return false;
     }
     const bool built = pipeline_cache.WaitPending(pipeline) != nullptr;
@@ -516,11 +527,23 @@ void RasterizerD3D12::DrawRun(bool is_indexed, u32 instance_count,
     }
     glitch.configured = true;
     glitch.pipeline = pipeline;
-    if (!pipeline->IsBuilt()) [[unlikely]] {
+    bool pending = !pipeline->IsBuilt();
+    if (pending) [[unlikely]] {
         const auto& draw = maxwell3d->draw_manager.draw_state;
-        if (!WaitPendingPipeline(pipeline,
-                                 is_indexed ? draw.index_buffer.count : draw.vertex_buffer.count,
-                                 instance_count, is_indexed)) {
+        const u32 count = is_indexed ? draw.index_buffer.count : draw.vertex_buffer.count;
+        pending = !trace_this_draw && !glitch.active && CanDeferDraw(*pipeline) &&
+                  (pipeline->Deferred() || GetAsyncPipelines() == AsyncPipelines::Off ||
+                   DecidePendingDraw(GetAsyncPipelines(), GetWaitSmallDraws(),
+                                     {.vertices = count,
+                                      .instances = instance_count,
+                                      .indexed = is_indexed,
+                                      .new_target = HasNewTarget(
+                                          *texture_cache.GetFramebuffer())}) !=
+                       PendingDrawAction::Skip);
+        if (pending) {
+            pipeline->MarkDeferred();
+            pipeline->PromoteBuild();
+        } else if (!WaitPendingPipeline(pipeline, count, instance_count, is_indexed)) {
             ++zpass_diag.pending;
             hunt.Outcome(Hunt::Outcome::NoPipeline);
             glitch.outcome = Hunt::Outcome::NoPipeline;
@@ -531,7 +554,7 @@ void RasterizerD3D12::DrawRun(bool is_indexed, u32 instance_count,
             return;
         }
     }
-    if (!pipeline->Handle()) {
+    if (!pending && !pipeline->Handle()) {
         BUG_TRACK_KEY(DrawSkipped, reinterpret_cast<std::uintptr_t>(pipeline),
                       "draw skipped: the pipeline was rejected (VS {:016x} PS {:016x})",
                       pipeline->Key().unique_hashes[1], pipeline->Key().unique_hashes[5]);
@@ -625,7 +648,7 @@ void RasterizerD3D12::DrawRun(bool is_indexed, u32 instance_count,
     }
     glitch.lost_slots = buffer_runtime.CheckVertexSlots(buffer_cache.DiagVertexMask());
     glitch_probe = glitch.active;
-    RecordDraw(*pipeline, bindings, *framebuffer, params, draw_state.topology);
+    RecordDraw(*pipeline, bindings, *framebuffer, params, draw_state.topology, pending);
     glitch_probe = false;
     glitch.outcome = Hunt::Outcome::Recorded;
     if (glitch.active) [[unlikely]] {
@@ -702,10 +725,10 @@ void RasterizerD3D12::DrawRun(bool is_indexed, u32 instance_count,
 void RasterizerD3D12::RecordDraw(GraphicsPipeline& pipeline,
                                  const PipelineBindings& bindings, const Framebuffer& framebuffer,
                                  const DrawParams& params,
-                                 Maxwell::PrimitiveTopology topology) {
+                                 Maxwell::PrimitiveTopology topology, bool pending) {
     const auto compatible = texture_runtime.PrepareCompatibleDrawTargets(
         framebuffer, pipeline.BoundColorTargets());
-    BindDrawState(pipeline, bindings, framebuffer, params, topology, compatible);
+    BindDrawState(pipeline, bindings, framebuffer, params, topology, compatible, pending);
     CommandStream* const cmd = scheduler.CommandList();
     VideoCore::Perf::Add(VideoCore::Perf::Counter::Draws, 1);
     if (pipeline.GeneratesGeometry()) {
@@ -714,6 +737,27 @@ void RasterizerD3D12::RecordDraw(GraphicsPipeline& pipeline,
     if (pipeline.TessPlan().Active()) {
         VideoCore::Perf::Add(VideoCore::Perf::Counter::TessDraws, 1);
         RecordTessellatedDraw(pipeline, bindings, params);
+    } else if (pending) [[unlikely]] {
+        query_runtime.PrepareDraw(maxwell3d->regs.zpass_pixel_count_enable);
+        const ConditionalRendering::Scope predicate{conditional_rendering, cmd};
+        scheduler.ForgetPipelineState();
+        // One call: without a PSO (rejected, out of memory) the draw is left out with it.
+        cmd->Record([&pipeline, params](ID3D12GraphicsCommandList* list) {
+            ID3D12PipelineState* const pso = pipeline.WaitHandle();
+            if (!pso) {
+                return;
+            }
+            list->SetPipelineState(pso);
+            if (params.is_indexed) {
+                list->DrawIndexedInstanced(params.num_vertices, params.num_instances,
+                                           params.first_index,
+                                           static_cast<INT>(params.base_vertex),
+                                           params.base_instance);
+            } else {
+                list->DrawInstanced(params.num_vertices, params.num_instances, params.base_vertex,
+                                    params.base_instance);
+            }
+        });
     } else {
         query_runtime.PrepareDraw(maxwell3d->regs.zpass_pixel_count_enable);
         const ConditionalRendering::Scope predicate{conditional_rendering, cmd};

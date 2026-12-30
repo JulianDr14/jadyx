@@ -404,6 +404,11 @@ void GuestDescriptorQueue::TableWriter::WriteAll(std::span<const Write> writes) 
             CreateTexelBuffer(write);
             break;
         case Write::Kind::Copy:
+            if (write.handle == 0) [[unlikely]] {
+                FlushCopies();
+                CreateNullView(write.with_uav != 0);
+                break;
+            }
             Copy({static_cast<SIZE_T>(write.handle)});
             break;
         }
@@ -498,11 +503,33 @@ void GuestDescriptorQueue::AddTexelBuffer(ID3D12Resource* resource, u64 offset, 
     });
 }
 
-void GuestDescriptorQueue::AddCopy(D3D12_CPU_DESCRIPTOR_HANDLE descriptor) {
+void GuestDescriptorQueue::AddCopy(D3D12_CPU_DESCRIPTOR_HANDLE descriptor, bool is_uav) {
     if (count == 0) {
         return;
     }
-    writes.push_back({.kind = Write::Kind::Copy, .handle = static_cast<u64>(descriptor.ptr)});
+    if (descriptor.ptr == 0) [[unlikely]] {
+        BUG_TRACK(UnsupportedState, "image view with no descriptor bound as null (uav {})", is_uav);
+    }
+    writes.push_back({.kind = Write::Kind::Copy, .handle = static_cast<u64>(descriptor.ptr),
+                      .with_uav = is_uav ? 1u : 0u});
+}
+
+void GuestDescriptorQueue::TableWriter::CreateNullView(bool is_uav) {
+    if (is_uav) {
+        const D3D12_UNORDERED_ACCESS_VIEW_DESC uav{
+            .Format = DXGI_FORMAT_R8G8B8A8_UNORM,
+            .ViewDimension = D3D12_UAV_DIMENSION_TEXTURE2D,
+        };
+        device->CreateUnorderedAccessView(nullptr, nullptr, &uav, Next());
+        return;
+    }
+    const D3D12_SHADER_RESOURCE_VIEW_DESC srv{
+        .Format = DXGI_FORMAT_R8G8B8A8_UNORM,
+        .ViewDimension = D3D12_SRV_DIMENSION_TEXTURE2D,
+        .Shader4ComponentMapping = D3D12_DEFAULT_SHADER_4_COMPONENT_MAPPING,
+        .Texture2D = {.MipLevels = 1},
+    };
+    device->CreateShaderResourceView(nullptr, &srv, Next());
 }
 
 void GuestDescriptorQueue::TableWriter::CreateConstantBuffer(const Write& write) {

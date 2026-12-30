@@ -465,6 +465,9 @@ void ArmDynarmic64::MakeJit(Common::PageTable* page_table, std::size_t address_s
 }
 
 HaltReason ArmDynarmic64::RunThread(Kernel::KThread* thread) {
+    // Another core may have invalidated code this core's page copy still holds; the copy belongs
+    // to this thread, so it is dropped here and not by the core that invalidates.
+    m_cb->last_code_addr = u64(-1);
     const CpuProfile::RunTimer timer{m_core_index};
     m_jit->ClearExclusiveState();
     // A miss left by HLE code on this thread is not the guest's.
@@ -477,6 +480,7 @@ HaltReason ArmDynarmic64::RunThread(Kernel::KThread* thread) {
 }
 
 HaltReason ArmDynarmic64::StepThread(Kernel::KThread* thread) {
+    m_cb->last_code_addr = u64(-1);
     m_jit->ClearExclusiveState();
     return TranslateHaltReason(m_jit->Step());
 }

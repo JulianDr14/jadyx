@@ -4,6 +4,7 @@
 #include "shader_recompiler/frontend/ir/basic_block.h"
 #include "shader_recompiler/frontend/ir/ir_emitter.h"
 #include "shader_recompiler/frontend/ir/value.h"
+#include "shader_recompiler/host_translate_info.h"
 #include "shader_recompiler/ir_opt/passes.h"
 
 namespace Shader::Optimization {
@@ -60,14 +61,41 @@ void AddingByteSwapsWorkaround(IR::Block& block, IR::Inst& inst) {
     inst.ReplaceUsesWith(ir.BitwiseOr(IR::U32{inst.Arg(0)}, IR::U32{inst.Arg(1)}));
 }
 
+/// Workaround for the Xbox Series shader compiler, seen in Super Bunny Man: a half unpacked right
+/// after a signed 16-bit extraction comes out negated. Only the low half is used here, so an
+/// unsigned extraction gives the same bits.
+void SignExtendedHalfWorkaround(IR::Block& block, IR::Inst& inst) {
+    if (inst.Arg(1) != IR::Value{0U}) {
+        return;
+    }
+    IR::Inst* const unpack{inst.Arg(0).TryInstRecursive()};
+    if (!unpack || unpack->GetOpcode() != IR::Opcode::UnpackHalf2x16) {
+        return;
+    }
+    IR::Inst* const bits{unpack->Arg(0).TryInstRecursive()};
+    if (!bits || bits->GetOpcode() != IR::Opcode::BitFieldSExtract ||
+        bits->Arg(2) != IR::Value{16U}) {
+        return;
+    }
+    IR::IREmitter ir{block, IR::Block::InstructionList::s_iterator_to(inst)};
+    const IR::U32 half{
+        ir.BitFieldExtract(IR::U32{bits->Arg(0)}, IR::U32{bits->Arg(1)}, ir.Imm32(16), false)};
+    inst.SetArg(0, ir.UnpackHalf2x16(half));
+}
+
 } // Anonymous namespace
 
-void VendorWorkaroundPass(IR::Program& program) {
+void VendorWorkaroundPass(IR::Program& program, const HostTranslateInfo& host_info) {
     for (IR::Block* const block : program.post_order_blocks) {
         for (IR::Inst& inst : block->Instructions()) {
             switch (inst.GetOpcode()) {
             case IR::Opcode::IAdd32:
                 AddingByteSwapsWorkaround(*block, inst);
+                break;
+            case IR::Opcode::CompositeExtractF32x2:
+                if (host_info.has_broken_sign_extended_half) {
+                    SignExtendedHalfWorkaround(*block, inst);
+                }
                 break;
             default:
                 break;

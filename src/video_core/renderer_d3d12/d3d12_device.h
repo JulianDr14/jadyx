@@ -225,6 +225,8 @@ public:
     /// With the debug layer on (renderer_debug), moves its stored errors and warnings to the log.
     /// Called once per frame; cheap when the layer is off.
     void LogDebugMessages();
+    /// Every debug layer error so far, by ID: with a hang, the first suspects.
+    void LogDebugErrorSummary() const;
 
     /// Logs what is known about a device removal, once: the removal reason, the debug layer's
     /// pending messages and, with renderer_debug, DRED's breadcrumbs and page fault.
@@ -250,6 +252,8 @@ private:
     u32 debug_messages_logged{};
     /// Debug layer messages seen per ID: one repeated message must not use up the limit.
     std::unordered_map<u32, u64> debug_message_counts;
+    /// The first text of each error ID, repeated next to a device removal (ReportDeviceRemoved).
+    std::unordered_map<u32, std::string> debug_errors;
     u64 null_rtv_format_reports{};
     std::atomic_flag removal_reported;
     ComPtr<ID3D12CommandQueue> queue;

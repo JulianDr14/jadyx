@@ -125,6 +125,7 @@ private:
     bool HandleMissingContent();
     bool PollValidation();
     void MergeMetadata();
+    void DropAddOns();
     void ScheduleMetadata();
 
     // library_session_input.cpp: keys, the pointer and the controller become `actions`.
@@ -335,6 +336,7 @@ private:
     // Set by input handlers when the name editor closes: true keeps the name, false discards it.
     std::optional<bool> finish_name_editor;
     bool play_order{}; // What the list is ordered by.
+    bool usb_games{}; ///< Whether the last scan searched the USB drives.
     bool device_changed = false;
     size_t retained_page = SIZE_MAX;
     bool metadata_dirty = true;

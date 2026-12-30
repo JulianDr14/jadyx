@@ -642,7 +642,7 @@ u64 FileEnvironment::ReadInstruction(u32 address) {
 u32 FileEnvironment::ReadCbufValue(u32 cbuf_index, u32 cbuf_offset) {
     const auto it{cbuf_values.find(MakeCbufKey(cbuf_index, cbuf_offset))};
     if (it == cbuf_values.end()) {
-        throw Shader::LogicError("Uncached read texture type");
+        throw StaleCacheEntry("Uncached read constant buffer value");
     }
     return it->second;
 }
@@ -650,7 +650,7 @@ u32 FileEnvironment::ReadCbufValue(u32 cbuf_index, u32 cbuf_offset) {
 Shader::TextureType FileEnvironment::ReadTextureType(u32 handle) {
     const auto it{texture_types.find(handle)};
     if (it == texture_types.end()) {
-        throw Shader::LogicError("Uncached read texture type");
+        throw StaleCacheEntry("Uncached read texture type");
     }
     return it->second;
 }
@@ -658,7 +658,7 @@ Shader::TextureType FileEnvironment::ReadTextureType(u32 handle) {
 Shader::TexturePixelFormat FileEnvironment::ReadTexturePixelFormat(u32 handle) {
     const auto it{texture_pixel_formats.find(handle)};
     if (it == texture_pixel_formats.end()) {
-        throw Shader::LogicError("Uncached read texture pixel format");
+        throw StaleCacheEntry("Uncached read texture pixel format");
     }
     return it->second;
 }
@@ -866,6 +866,58 @@ std::optional<PipelineImport> ImportPipelines(const std::filesystem::path& sourc
         return std::nullopt;
     }
     return result;
+}
+
+size_t RemovePipelines(const std::filesystem::path& filename, u32 cache_version,
+                       const std::unordered_set<u64>& ends, size_t graphics_key_size,
+                       size_t compute_key_size) {
+    std::vector<std::pair<u64, u64>> kept;
+    size_t removed = 0;
+    const auto good = VisitPipelines(filename, cache_version, graphics_key_size, compute_key_size,
+                                     [&](std::string, u64 offset, u64 size) {
+                                         if (ends.contains(offset + size)) {
+                                             ++removed;
+                                         } else {
+                                             kept.emplace_back(offset, size);
+                                         }
+                                     });
+    if (!good || removed == 0) {
+        return 0;
+    }
+    // Written beside the cache and swapped in whole: closing the app midway loses nothing.
+    auto rewritten = filename;
+    rewritten += ".tmp";
+    std::error_code ec;
+    bool written = false;
+    {
+        std::ifstream in(filename, std::ios::binary);
+        std::ofstream out(rewritten, std::ios::binary | std::ios::trunc);
+        out.write(MAGIC_NUMBER.data(), MAGIC_NUMBER.size())
+            .write(reinterpret_cast<const char*>(&cache_version), sizeof(cache_version));
+        std::vector<char> bytes;
+        for (const auto& [offset, size] : kept) {
+            bytes.resize(static_cast<size_t>(size));
+            in.seekg(static_cast<std::streamoff>(offset));
+            in.read(bytes.data(), static_cast<std::streamsize>(size));
+            out.write(bytes.data(), static_cast<std::streamsize>(size));
+            if (!in || !out) {
+                break;
+            }
+        }
+        out.close();
+        written = in && out;
+    }
+    if (written) {
+        std::filesystem::rename(rewritten, filename, ec);
+        written = !ec;
+    }
+    if (!written) {
+        LOG_WARNING(Common_Filesystem, "Could not rewrite pipeline cache file {}",
+                    Common::FS::PathToUTF8String(filename));
+        std::filesystem::remove(rewritten, ec);
+        return 0;
+    }
+    return removed;
 }
 
 void LoadPipelines(
