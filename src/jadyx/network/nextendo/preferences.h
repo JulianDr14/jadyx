@@ -17,6 +17,11 @@
 
 namespace Jadyx::Network::Nextendo {
 
+/// Nextendo is offered at all. Its servers are down: while this is false the Online tab shows only
+/// Eden rooms and the worker never starts, so nothing is sent and nobody is left with the rooms
+/// paused. A saved choice and sign-in stay as they are for when it returns.
+inline constexpr bool ServiceAvailable = false;
+
 /// The project's own servers. A player may type others (a development server, a proxy) and
 /// restore these later.
 inline constexpr std::string_view kDefaultServerIp = "51.178.29.194";

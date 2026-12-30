@@ -485,6 +485,9 @@ void Changed() {
 } // namespace
 
 void StartWorker() {
+    if (!ServiceAvailable) {
+        return;
+    }
     auto& state = Shared();
     {
         std::scoped_lock lock{state.mutex};

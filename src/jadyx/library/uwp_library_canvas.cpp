@@ -1878,7 +1878,10 @@ private:
             const float y = OnlineTop, h = 212;
             Round(lx, y, lw, h, 18, Palette::Surface, 0.86f);
             Outline(lx + 0.5f, y + 0.5f, lw - 1, h - 1, 18, 0xffffff, 0.06f);
-            DrawNetworkSwitch(page, lx + 16, y + 14);
+            if (Network::Nextendo::ServiceAvailable)
+                DrawNetworkSwitch(page, lx + 16, y + 14);
+            else
+                Type(Upper(Tr(T::NetRooms)), TypeRole::Caps, lx + 24, y + 22, 260, Palette::TextSecondary);
             // The state as a lit dot and a word, top right: white inside a room, amber when the
             // last attempt failed, grey otherwise.
             const bool joined = status.phase == Online::Phase::Joined;
@@ -2575,7 +2578,7 @@ private:
         x += ControlPrompt(Navigation::Play, Tr(play), x, y);
         x += ControlPrompt(Navigation::Pin, Tr(page.host ? T::OnlineModeJoin : T::OnlineModeHost), x, y);
         if (!page.host) x += ControlPrompt(Navigation::Rescan, Tr(T::OnlineRefresh), x, y);
-        x += ControlPrompt(Navigation::Triggers, Tr(T::NetNextendo), x, y);
+        if (Network::Nextendo::ServiceAvailable) x += ControlPrompt(Navigation::Triggers, Tr(T::NetNextendo), x, y);
         x += ControlPrompt(Navigation::Back, Tr(T::Back), x, y);
         OnlineFooterNotice(view, x, y);
     }

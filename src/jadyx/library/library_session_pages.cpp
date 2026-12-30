@@ -700,6 +700,7 @@ void LibrarySession::HandleOnlinePage(TimePoint now) {
     }
     auto& page = online_page;
     // LT/RT (PgUp/PgDn) swap the view between Eden rooms and Nextendo.
+    if (!Network::Nextendo::ServiceAvailable) actions &= ~(PreviousManagerTab | NextManagerTab);
     if (actions & (PreviousManagerTab | NextManagerTab)) {
         ShowOnlineNetwork(!page.nextendo);
         system_page.notice.clear();
