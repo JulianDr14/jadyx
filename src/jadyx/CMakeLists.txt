@@ -36,6 +36,8 @@ add_executable(jadyx WIN32
     pulse/pulse_sessions.h
     library/favorites.cpp
     library/favorites.h
+    library/game_move.cpp
+    library/game_move.h
     library/game_removal.cpp
     library/game_removal.h
     library/play_history.cpp
@@ -80,6 +82,8 @@ add_executable(jadyx WIN32
     storage/storage_location.h
     storage/network_portal.cpp
     storage/network_portal.h
+    storage/file_move.cpp
+    storage/file_move.h
     storage/log_export.cpp
     storage/log_export.h
     storage/network_portal_logo.h

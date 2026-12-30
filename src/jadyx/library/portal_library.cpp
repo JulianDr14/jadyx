@@ -15,6 +15,7 @@
 #include "core/file_sys/common_funcs.h"
 #include "jadyx/content/content_actions.h"
 #include "jadyx/content/content_service.h"
+#include "jadyx/library/game_move.h"
 #include "jadyx/library/save_backup.h"
 #include "jadyx/library/save_transfer.h"
 #include "jadyx/pulse/pulse_sessions.h"
@@ -142,7 +143,15 @@ PortalLibrary PortalLibrarySource::View() {
             std::lock_guard lock{mutex};
             std::vector<PortalGame> list;
             list.reserve(games.size());
-            for (const auto& game : games) list.push_back(game.info);
+            for (const auto& game : games) {
+                auto& info = list.emplace_back(game.info);
+                // Dumps on D: are named by their absolute path (game_removal.h).
+                for (const auto& file : game.files.files) {
+                    std::error_code ec;
+                    const auto bytes = std::filesystem::file_size(root / file, ec);
+                    if (!ec) (file.is_absolute() ? info.developer_bytes : info.internal_bytes) += bytes;
+                }
+            }
             return std::pair{revision, std::move(list)};
         },
         .cover = [this](std::uint64_t application) { return Cover(application); },
@@ -208,12 +217,14 @@ std::string PortalLibrarySource::Remove(const PortalRemoval& removal, std::stop_
                                         const Content::Progress& progress) {
     const auto game = Find(removal.application);
     if (!game) return "game";
-    if (removal.content.empty()) return RemoveGame(root, game->files);
-    if (removal.destination.empty()) return Content::RemoveContent(removal.application, removal.content);
+    if (removal.destination.empty())
+        return removal.content.empty() ? RemoveGame(root, game->files) :
+                                         Content::RemoveContent(removal.application, removal.content);
     const auto report = [&](std::uint64_t done, std::uint64_t total) {
         Progress(done, total);
         if (progress) progress(done, total);
     };
+    if (removal.content.empty()) return MoveGame(root, game->files, removal.destination == "developer", stop, report);
     return Content::MoveContent(removal.application, removal.content, removal.destination == "developer", stop, report);
 }
 

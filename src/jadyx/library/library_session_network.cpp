@@ -176,7 +176,7 @@ void LibrarySession::StartStorageJob(StorageJob next, const PortalStatus& state)
             case StorageJob::Removal: return RemoveGame(root, removal);
             case StorageJob::PortalSystem: return network_portal.RunSystemImport(stop);
             case StorageJob::PortalRemoval:
-                // A move copies the update/DLC like an install and shows the same progress.
+                // A move copies the game or the update/DLC like an install and shows the same progress.
                 return network_portal.RunRemoval([&](const PortalRemoval& r) { return portal_library.Remove(r, stop, report); });
             case StorageJob::PortalContent: return network_portal.FinalizeContent(install);
             default: return network_portal.FinalizeGame(ValidateUploadedGame);
@@ -256,8 +256,12 @@ void LibrarySession::PollImport() {
                 if (removal) {
                     const auto asked = network_portal.Status().removal;
                     const bool content = storage_job == StorageJob::PortalRemoval && !asked.content.empty();
-                    const bool move = content && !asked.destination.empty();
-                    after_scan = Tr(!error.empty() ? (move ? T::ContentMoveFailed :
+                    const bool move = storage_job == StorageJob::PortalRemoval && !asked.destination.empty();
+                    const bool game_move = move && !content;
+                    if (game_move) favorites = LoadFavorites(); // The pin followed the file.
+                    after_scan = Tr(game_move ? (error.empty() ? T::GameMoved : error == "original" ? T::GameMovedCopyKept :
+                                                 error == "pulse" ? T::GameMovePulse : T::GameMoveFailed) :
+                                    !error.empty() ? (move ? T::ContentMoveFailed :
                                                       error == "external" ? T::GameRemoveExternal : T::GameRemoveFailed) :
                                     move ? T::ContentMoved : content ? T::ContentRemoved :
                                     storage_job == StorageJob::Removal && removed_copy ? T::GameCopyRemoved : T::GameRemoved);

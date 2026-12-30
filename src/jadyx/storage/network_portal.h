@@ -43,8 +43,8 @@ enum class PortalError { None, NoAddress, AddressLost, PortInUse, PortBlocked, B
 struct PortalRemoval {
     std::uint64_t serial{};      ///< One per request, so the page follows its own.
     std::uint64_t application{};
-    std::string content;         ///< Update/DLC id; empty deletes the whole game.
-    /// Empty deletes. "internal" or "developer" moves the update/DLC there instead.
+    std::string content;         ///< Update/DLC id; empty is the whole game.
+    /// Empty deletes. "internal" or "developer" moves the game or the update/DLC there instead.
     std::string destination;
     std::string phase;           ///< "", "pending", "running", "complete" or "failed".
     std::string error;
@@ -78,6 +78,7 @@ struct PortalGame {
     std::uint64_t program_id{};
     std::string name, developer, version;
     bool removable{}; ///< Every dump is in internal storage, so the console can delete it.
+    std::uint64_t internal_bytes{}, developer_bytes{}; ///< Its dumps on each of the console's volumes.
     bool operator==(const PortalGame&) const = default;
 };
 

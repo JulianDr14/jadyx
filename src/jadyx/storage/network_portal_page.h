@@ -124,7 +124,7 @@ button.tile:hover:not(:disabled){background:none}.tile:hover .art{transform:tran
 #library-empty{padding:40px 0;text-align:center}#library-note{margin:-8px 0 20px;color:var(--cyan);font-weight:500}#library-note:empty{display:none}
 button.back{height:34px;padding:0 14px;margin-bottom:20px;font-size:13px;color:var(--hint)}
 .hero{display:grid;grid-template-columns:96px minmax(0,1fr) auto;gap:20px;align-items:center;margin-bottom:8px}.hero .art{width:96px;margin:0}
-.hero p{margin-top:4px}#game-warning{margin-bottom:24px;font-size:13px}
+.hero p{margin-top:4px}.hero-actions{display:flex;flex-wrap:wrap;gap:10px;justify-content:flex-end}#game-where:empty{display:none}#game-where{margin-top:10px}#game-warning{margin-bottom:24px;font-size:13px}
 .seg{display:inline-flex;padding:4px;margin-bottom:16px;border-radius:999px;background:var(--row);border:1px solid var(--line)}
 .seg button{height:34px;border:0;background:none;color:var(--muted)}.seg button:hover:not(:disabled){background:none;color:var(--text)}
 .seg button[aria-selected=true],.seg button[aria-selected=true]:hover{background:var(--text);color:var(--canvas)}
@@ -176,7 +176,7 @@ a.pill#nx-open{color:var(--canvas);background:var(--text);border-color:transpare
  .shell{padding:20px 16px 32px}
  #message,#amiibo-note,#gallery-note{top:132px}.head-row{flex-direction:column}
  .items li:has(.row-actions),.items li:has(.moving){flex-wrap:wrap}.row-actions{width:100%}.row-actions button{flex:1}.moving{width:100%;align-items:stretch}
- .grid{grid-template-columns:repeat(auto-fill,minmax(120px,1fr))}.hero{grid-template-columns:72px minmax(0,1fr)}.hero .art{width:72px}.hero .danger{grid-column:1/-1}
+ .grid{grid-template-columns:repeat(auto-fill,minmax(120px,1fr))}.hero{grid-template-columns:72px minmax(0,1fr)}.hero .art{width:72px}.hero-actions{grid-column:1/-1;justify-content:flex-start}
  .card{padding:22px}h1{font-size:28px;line-height:34px}.actions button{flex:1 1 calc(50% - 10px);height:auto;min-height:44px;padding:10px 16px;line-height:1.25}#code{font-size:28px;letter-spacing:.28em;text-indent:.28em}}
 @media(max-width:600px){.tabs button{flex:1 1 auto;padding:0 4px;font-size:13px}.shots{grid-template-columns:1fr}.viewer-foot,.viewer-foot .actions{width:100%}
  .update-top{flex-direction:column}.steps li{gap:14px}.steps .actions>*{flex:1 1 100%;justify-content:center}}
@@ -222,7 +222,7 @@ a.pill#nx-open{color:var(--canvas);background:var(--text);border-color:transpare
 <div id="library-list"><div class="head-row"><div class="head"><h2 id="library-title">Your library</h2><p id="library-intro">Open a game to manage its updates, DLC and save, or to delete it.</p></div><button class="primary" id="library-add" hidden></button></div>
 <div class="grid" id="games"></div><p id="library-empty" hidden>No games yet.</p></div>
 <div id="game" hidden><button class="back" id="game-back">← Library</button>
-<div class="hero"><div class="art" id="game-art"></div><div><h2 id="game-name"></h2><p id="game-meta"></p></div><button class="danger" id="game-remove">Delete game</button></div>
+<div class="hero"><div class="art" id="game-art"></div><div><h2 id="game-name"></h2><p id="game-meta"></p><div class="meta" id="game-where"></div></div><div class="hero-actions"><span id="game-move"></span><button class="danger" id="game-remove">Delete game</button></div></div>
 <p id="game-warning"></p>
 <nav class="seg" role="tablist"><button id="kind-update" role="tab" aria-selected="true">Updates</button><button id="kind-dlc" role="tab" aria-selected="false">DLC</button><button id="kind-save" role="tab" aria-selected="false">Save</button><button id="kind-shaders" role="tab" aria-selected="false">Shaders</button></nav>
 <ul class="items" id="items"></ul>
@@ -583,7 +583,8 @@ const libraryWords=pt?{
  no_room:'não cabe',no_room_title:'Faltam {need} livres no destino.',
  copy_internal:'Copiar para interno',copy_developer:'Copiar para D:',copy_internal_title:'Faz uma cópia no armazenamento interno do app. O arquivo da pasta externa não é tocado.',copy_dev_title:'Faz uma cópia no armazenamento dev (D:). O arquivo da pasta externa não é tocado. Ela é apagada se você mudar o tamanho do armazenamento.',
  copying_to_internal:'Copiando para interno',copying_to_developer:'Copiando para D:',copied_internal:'Copiado para o armazenamento interno.',copied_developer:'Copiado para o armazenamento dev (D:).',
- move_failed:'Não foi possível mover; o conteúdo continua onde estava.',destination:'O armazenamento dev (D:) não está disponível. Configure-o no Dev Home → Manage dev storage.',
+ move_failed:'Não foi possível mover; o conteúdo continua onde estava.',game_move_pulse:'Este jogo tem uma sessão Pulse, que só funciona onde o jogo está agora. Retome-a ou descarte-a no console e tente de novo.',
+ game_move_original:'Movido, mas a cópia antiga não pôde ser apagada: apague-a nas opções do jogo, no console.',game_move_exists:'Já existe um arquivo com esse nome no destino.',destination:'O armazenamento dev (D:) não está disponível. Configure-o no Dev Home → Manage dev storage.',
  missing:'A cópia não está mais no console (o armazenamento dev é apagado ao mudar de tamanho). Apague-a e envie de novo.',
  where_internal:'Armazenamento interno',where_developer:'Armazenamento dev (D:)',
  where_internal_hint:'Fica no espaço do app · <b>{free}</b> livres.',where_developer_hint:'Fica no D: · <b>{free}</b> livres. É apagado se você mudar o tamanho do armazenamento dev.'
@@ -604,7 +605,8 @@ const libraryWords=pt?{
  no_room:'no cabe',no_room_title:'Faltan {need} libres en el destino.',
  copy_internal:'Copiar a interno',copy_developer:'Copiar a D:',copy_internal_title:'Hace una copia en el almacenamiento interno de la app. El archivo de la carpeta externa no se toca.',copy_dev_title:'Hace una copia en el almacenamiento dev (D:). El archivo de la carpeta externa no se toca. Se borra si cambias el tamaño de ese almacenamiento.',
  copying_to_internal:'Copiando a interno',copying_to_developer:'Copiando a D:',copied_internal:'Copiado al almacenamiento interno.',copied_developer:'Copiado al almacenamiento dev (D:).',
- move_failed:'No se pudo mover; el contenido sigue donde estaba.',destination:'El almacenamiento dev (D:) no está disponible. Configúralo en Dev Home → Manage dev storage.',
+ move_failed:'No se pudo mover; el contenido sigue donde estaba.',game_move_pulse:'Este juego tiene una sesión Pulse, que solo funciona donde el juego está ahora. Reanúdala o descártala en la consola y vuelve a intentarlo.',
+ game_move_original:'Movido, pero no se pudo borrar la copia anterior: elimínala desde las opciones del juego, en la consola.',game_move_exists:'Ya hay un archivo con ese nombre en el destino.',destination:'El almacenamiento dev (D:) no está disponible. Configúralo en Dev Home → Manage dev storage.',
  missing:'La copia ya no está en la consola (el almacenamiento dev se borra al cambiar su tamaño). Elimínala y vuelve a subirla.',
  where_internal:'Almacenamiento interno',where_developer:'Almacenamiento dev (D:)',
  where_internal_hint:'Se guarda en el espacio de la app · <b>{free}</b> libres.',where_developer_hint:'Se guarda en D: · <b>{free}</b> libres. Se borra si cambias el tamaño del almacenamiento dev.'
@@ -625,7 +627,8 @@ const libraryWords=pt?{
  no_room:'does not fit',no_room_title:'{need} more free space is needed there.',
  copy_internal:'Copy to internal',copy_developer:'Copy to D:',copy_internal_title:'Makes a copy in the app\'s internal storage. The file in the external folder is not touched.',copy_dev_title:'Makes a copy in Dev storage (D:). The file in the external folder is not touched. It is erased if you change that storage\'s size.',
  copying_to_internal:'Copying to internal',copying_to_developer:'Copying to D:',copied_internal:'Copied to internal storage.',copied_developer:'Copied to Dev storage (D:).',
- move_failed:'It could not be moved; the content stays where it was.',destination:'Dev storage (D:) is not available. Set it up in Dev Home → Manage dev storage.',
+ move_failed:'It could not be moved; the content stays where it was.',game_move_pulse:'This game has a Pulse session, which only works where the game is now. Resume or discard it on the console, then try again.',
+ game_move_original:'Moved, but the old copy could not be deleted: delete it from the game\'s options on the console.',game_move_exists:'There is already a file with that name there.',destination:'Dev storage (D:) is not available. Set it up in Dev Home → Manage dev storage.',
  missing:'The copy is no longer on the console (Dev storage is erased when its size changes). Delete it and upload it again.',
  where_internal:'Internal storage',where_developer:'Dev storage (D:)',
  where_internal_hint:'Kept in the app\'s space · <b>{free}</b> free.',where_developer_hint:'Kept on D: · <b>{free}</b> free. It is erased if you change the Dev storage size.'};
@@ -844,6 +847,30 @@ function missingRoom(item,to){
  const need=(item.bytes||0)+(to==='developer'?0:16*1048576);
  return need>free?need-free:0;
 }
+// Where the game's own files are, and the button that takes them to the other volume.
+let lastGame='';
+function renderGameMove(game,busy){
+ const inside=game.internal_bytes||0,dev=game.developer_bytes||0,to=inside?'developer':'internal',r=state.removal||{};
+ const moving=(r.phase==='pending'||r.phase==='running')&&r.destination&&!r.content&&r.game===game.id;
+ const possible=inside?!!(state.content||{}).developer_available:dev>0,missing=missingRoom({bytes:inside||dev},to),install=state.install||{};
+ if(moving)$('library-note').textContent=libraryWords['moving_to_'+r.destination]+(install.total?' · '+percent(install.done||0,install.total):'');
+ const key=[game.id,inside,dev,busy,possible,missing>0,moving].join();if(key===lastGame)return;lastGame=key;
+ const chips=[];
+ if(inside)chips.push(iconNode('i','loc','internal',libraryWords.loc_internal+' · '+size(inside)));
+ if(dev)chips.push(iconNode('i','loc dev','developer',libraryWords.loc_developer+' · '+size(dev)));
+ $('game-where').replaceChildren(...chips);
+ if(!possible||moving){$('game-move').replaceChildren();return;}
+ const button=iconNode('button','move'+(inside?' dev':''),'move',libraryWords['to_'+to]+(missing?' · '+libraryWords.no_room:''));
+ button.title=missing?libraryWords.no_room_title.replace('{need}',size(missing)):libraryWords[inside?'move_dev_title':'move_internal_title'];
+ button.disabled=busy||missing>0;button.addEventListener('click',()=>moveGame(game.id,to));$('game-move').replaceChildren(button);
+}
+async function moveGame(id,to){
+ if(libraryBusy())return;
+ $('message').textContent='';$('library-note').textContent='';
+ try{const data=await(await api('/api/v1/library/'+id+'/'+to,{method:'POST'})).json();removalSerial=data.removal.serial;await refresh();}
+ catch(error){$('message').textContent=libraryReason(error);}
+ render();
+}
 async function move(item,to){
  if(libraryBusy())return;
  $('message').textContent='';$('library-note').textContent='';
@@ -914,6 +941,7 @@ function renderLibrary(){
  const free=((contentWhere==='developer'?content.developer_free_bytes:content.free_bytes)||0)/1073741824;
  $('content-where-hint').className=contentWhere==='developer'?'dev':'';
  $('content-where-hint').innerHTML=libraryWords['where_'+contentWhere+'_hint'].replace('{free}',free.toFixed(1)+' GiB');
+ renderGameMove(game,busy);
  $('game-remove').hidden=!game.removable;$('game-remove').disabled=busy;
  $('game-remove').textContent=armed==='game'?libraryWords.confirm:libraryWords.remove_game;
  $('game-warning').textContent=game.removable?libraryWords.warning:libraryWords.external;
@@ -938,13 +966,14 @@ function followLibrary(){
   if(r.phase==='failed'){
    $('library-note').textContent='';
    // A move keeps its own words: "content" there means it could not move, not that it could not be deleted.
-   $('message').textContent=r.destination&&!['destination','missing','space','interrupted'].includes(r.error)?libraryWords.move_failed:libraryReason(Error(r.error));
+   $('message').textContent=r.destination&&!['destination','missing','space','interrupted'].includes(r.error)?(!r.content&&libraryWords['game_move_'+r.error])||libraryWords.move_failed:libraryReason(Error(r.error));
   }
   else if(r.destination)$('library-note').textContent=libraryWords[(copies.has(r.serial)?'copied_':'moved_')+r.destination];
   else{
    $('library-note').textContent=r.content?libraryWords[unlinks.has(r.serial)?'unlinked':'removed']:libraryWords.removed_game;
    if(!r.content){gone.add(r.game);if(gameId===r.game)gameId='';renderGames();}
   }
+  if(r.destination&&!r.content)loadLibrary();
   loadContents();render();
  }
  const phase=s.id+':'+s.phase;

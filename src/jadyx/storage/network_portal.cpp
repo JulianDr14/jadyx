@@ -801,7 +801,8 @@ struct NetworkPortal::Impl {
                 auto list = Json::array();
                 for (const auto& game : games)
                     list.push_back({{"id", Hex16(game.program_id)}, {"name", game.name},
-                        {"developer", game.developer}, {"version", game.version}, {"removable", game.removable}});
+                        {"developer", game.developer}, {"version", game.version}, {"removable", game.removable},
+                        {"internal_bytes", game.internal_bytes}, {"developer_bytes", game.developer_bytes}});
                 Reply(response, 200, {{"revision", revision}, {"games", std::move(list)}});
             } catch (...) { Reply(response, 500, {{"error", "library"}}); }
         });
@@ -878,6 +879,10 @@ struct NetworkPortal::Impl {
         });
         server->Delete("/api/v1/library/([0-9a-f]{16})/content/([0-9a-f]{64})", [this](const auto& request, auto& response) {
             RequestRemoval(request.matches[1].str(), request.matches[2].str(), response);
+        });
+        // Moves a game between internal storage and D:.
+        server->Post("/api/v1/library/([0-9a-f]{16})/(internal|developer)", [this](const auto& request, auto& response) {
+            RequestRemoval(request.matches[1].str(), {}, response, request.matches[2].str());
         });
         // Moves the console's copy of one update/DLC between internal storage and D:.
         server->Post("/api/v1/library/([0-9a-f]{16})/content/([0-9a-f]{64})/(internal|developer)",

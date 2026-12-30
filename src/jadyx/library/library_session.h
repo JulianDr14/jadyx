@@ -10,6 +10,7 @@
 #include "jadyx/input/controller_catalog.h"
 #include "jadyx/ui/text_entry_input.h"
 #include "jadyx/library/favorites.h"
+#include "jadyx/library/game_move.h"
 #include "jadyx/library/game_removal.h"
 #include "jadyx/library/library_layout.h"
 #include "jadyx/library/uwp_library_canvas.h"

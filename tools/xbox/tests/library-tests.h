@@ -21,7 +21,7 @@ void LibraryTests(int port) {
     {
     Jadyx::NetworkPortal portal{fixture/"games"};
     portal.SetLibrary({
-        .games=[] { return std::pair{std::uint64_t{7},std::vector<Jadyx::PortalGame>{{.program_id=application,.name="Game",.version="1.0.0",.removable=true}}}; },
+        .games=[] { return std::pair{std::uint64_t{7},std::vector<Jadyx::PortalGame>{{.program_id=application,.name="Game",.version="1.0.0",.removable=true,.internal_bytes=12,.developer_bytes=5}}}; },
         .cover=[&](std::uint64_t id) { ++covers; return id==application ? std::optional<std::string>{"jpeg"} : std::nullopt; },
         .contents=[&](std::uint64_t) { return std::vector<Jadyx::PortalContent>{{.id=item,.kind="update",.name="Update",.version="1.0.1",.bytes=5,.internal=true}}; },
         .progress=[] { return std::pair{std::uint64_t{3},std::uint64_t{9}}; },
@@ -48,6 +48,7 @@ void LibraryTests(int port) {
     const auto listed=Json::parse(library->body);
     Check(listed.at("revision")==7 && listed.at("games").size()==1 && listed.at("games")[0].at("id")==game &&
           listed.at("games")[0].at("removable")==true,"library JSON carries id, revision and removable");
+    Check(listed.at("games")[0].at("internal_bytes")==12 && listed.at("games")[0].at("developer_bytes")==5,"library JSON says where the game is");
     const auto cover=client.Get("/api/v1/library/"+game+"/cover",headers);
     Check(Status(cover)==200 && cover->body=="jpeg" && cover->get_header_value("Content-Type")=="image/jpeg","cover bytes");
     Check(Status(client.Get("/api/v1/library/0100000000020000/cover",headers))==404,"unknown cover");
@@ -178,6 +179,16 @@ void LibraryTests(int port) {
     } else {
         Check(refused(to_dev,409,"destination"),"no move to D: without Dev storage");
     }
+    // The game itself moves the same way: no content id, but a destination, so it is never a deletion.
+    const auto game_url="/api/v1/library/"+game;
+    Check(Status(client.Post(game_url+"/internal"))==401,"game moves require the session");
+    Check(Status(client.Post(game_url+"/usb",headers))==404,"a game moves to internal or developer only");
+    Check(refused(client.Post("/api/v1/library/0100000000020000/internal",headers),404,"game"),"an unknown game does not move");
+    const auto game_move=client.Post(game_url+"/internal",headers);
+    Check(Status(game_move)==202 && Json::parse(game_move->body).at("removal").at("destination")=="internal" &&
+          Json::parse(game_move->body).at("removal").at("content")=="","game move queued");
+    Check(portal.RunRemoval([&](const Jadyx::PortalRemoval& job) { ran=job; return std::string{"pulse"}; })=="pulse","game move runs");
+    Check(ran.application==application && ran.content.empty() && ran.destination=="internal","runner receives the game's destination");
     portal.Stop();
     }
     std::error_code ignored;fs::remove_all(fixture,ignored);

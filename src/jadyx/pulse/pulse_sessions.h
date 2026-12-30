@@ -3,8 +3,9 @@
 #pragma once
 
 // Pulse sessions (docs/xbox/xbox_pulse.md, phase 4): "Back to home" captures the running game and
-// picking it again in the library resumes it. One session per game file and user, kept in
-// LocalState/jadyx/pulse/sessions under the Store's quota; a session is consumed by the restore
+// picking it again in the library resumes it. One session per game file and user, kept on Dev
+// Mode's storage (D:/DevelopmentFiles/Jadyx/pulse) when it fits there and otherwise in
+// LocalState/jadyx/pulse/sessions, under the Store's quota; a session is consumed by the restore
 // that uses it. One this build can resume is never deleted without the player asking; one it
 // cannot is deleted when the library opens (Prune). Nothing runs while playing: the
 // capture happens only when the game is left.
