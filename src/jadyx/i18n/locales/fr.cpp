@@ -1138,6 +1138,8 @@ const Catalog FrenchCatalog = MakeCatalog({
     {Text::DsuPadRow, L"Manette {0}"},
     {Text::DsuPadMotionHint, L"Avec gyro · ← → : qui elle contrôle"},
     {Text::DsuPadNoMotionHint, L"Sans gyro · ← → : qui elle contrôle"},
+    {Text::DsuPadFlipHint, L"X : inverser haut/bas du stick"},
+    {Text::DsuPadFlippedHint, L"Haut/bas inversé · X : annuler"},
     {Text::DsuAssignAuto, L"Automatique"},
     {Text::DsuAssignAutoPlayer, L"Automatique · Joueur {0}"},
     {Text::DsuAssignAutoWaiting, L"Automatique · appuyez sur un bouton"},

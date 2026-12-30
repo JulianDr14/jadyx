@@ -1164,6 +1164,8 @@ enum class Text : std::uint16_t {
     DsuPadRow,
     DsuPadMotionHint,
     DsuPadNoMotionHint,
+    DsuPadFlipHint,
+    DsuPadFlippedHint,
     DsuAssignAuto,
     DsuAssignAutoPlayer,
     DsuAssignAutoWaiting,

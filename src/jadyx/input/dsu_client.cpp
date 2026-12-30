@@ -37,6 +37,7 @@ using namespace std::chrono_literals;
 constexpr auto ServersKey = L"dsu_servers";
 constexpr auto PadsKey = L"dsu_pads";
 constexpr auto GyroPadKey = L"dsu_gyro_pad";
+constexpr auto FlippedKey = L"dsu_flipped_sticks";
 /// Where the phone-only client kept its one address: brought into the list once.
 constexpr auto OldPhoneKey = L"controller_phone_address";
 
@@ -76,6 +77,7 @@ struct Shared {
     bool loaded{};
     std::vector<Server> servers;
     std::map<std::uint64_t, DsuAssign> assign;
+    std::set<std::uint64_t> flipped; ///< Pads whose sticks' up and down are turned around.
     std::map<std::uint64_t, std::uint8_t> resolved;
     std::uint64_t gyro_pad{};
     std::wstring console_address;
@@ -132,8 +134,14 @@ void SaveLocked() {
         if (!pads.empty()) pads += L';';
         pads += std::to_wstring(key) + L'=' + std::to_wstring(static_cast<unsigned>(assign));
     }
+    std::wstring flipped;
+    for (const std::uint64_t key : g.flipped) {
+        if (!flipped.empty()) flipped += L';';
+        flipped += std::to_wstring(key);
+    }
     try {
         const auto values = Values();
+        values.Insert(FlippedKey, winrt::box_value(winrt::hstring{flipped}));
         values.Insert(ServersKey, winrt::box_value(winrt::hstring{servers}));
         values.Insert(PadsKey, winrt::box_value(winrt::hstring{pads}));
         values.Insert(GyroPadKey, winrt::box_value(winrt::hstring{std::to_wstring(g.gyro_pad)}));
@@ -167,6 +175,9 @@ void EnsureLoadedLocked() {
             if (value < DsuAssignCount) g.assign[key] = static_cast<DsuAssign>(value);
         } catch (...) {}
     }
+    for (const auto& entry : Split(ReadString(FlippedKey), L';')) {
+        try { g.flipped.insert(std::stoull(entry)); } catch (...) {}
+    }
     try { g.gyro_pad = std::stoull(ReadString(GyroPadKey)); } catch (...) { g.gyro_pad = 0; }
     if (!had_list && !g.servers.empty()) SaveLocked();
     g_has_servers.store(!g.servers.empty(), std::memory_order_relaxed);
@@ -192,7 +203,8 @@ void EnsureLoadedLocked() {
             const auto resolved = g.resolved.find(key);
             entry.pads.push_back({key, static_cast<std::uint8_t>(slot),
                                   assign != g.assign.end() ? assign->second : DsuAssign::Auto,
-                                  resolved != g.resolved.end() ? resolved->second : std::uint8_t{0}, pad.has_motion});
+                                  resolved != g.resolved.end() ? resolved->second : std::uint8_t{0}, pad.has_motion,
+                                  g.flipped.contains(key)});
         }
         status.servers.push_back(std::move(entry));
     }
@@ -614,6 +626,16 @@ void SetAssign(std::uint64_t key, DsuAssign assign) {
     Bump();
 }
 
+void SetFlipSticks(std::uint64_t key, bool flip) {
+    std::scoped_lock lock{g.mutex};
+    EnsureLoadedLocked();
+    if (g.flipped.contains(key) == flip) return;
+    if (flip) g.flipped.insert(key);
+    else g.flipped.erase(key);
+    SaveLocked();
+    Bump();
+}
+
 void SetGyroPad(std::uint64_t key) {
     std::scoped_lock lock{g.mutex};
     EnsureLoadedLocked();
@@ -641,7 +663,9 @@ std::vector<PadFrame> Pads(std::chrono::milliseconds max_age) {
             if (!pad.present || now - pad.at > max_age) continue;
             const std::uint64_t key = DsuPadKey(server.address.ipv4, server.address.port, static_cast<std::uint8_t>(slot));
             const auto assign = g.assign.find(key);
-            frames.push_back({key, assign != g.assign.end() ? assign->second : DsuAssign::Auto, pad.input, pad.motion,
+            Dsu::PadInput input = pad.input;
+            if (g.flipped.contains(key)) Dsu::FlipSticks(input);
+            frames.push_back({key, assign != g.assign.end() ? assign->second : DsuAssign::Auto, input, pad.motion,
                               pad.samples != 0});
             pad.samples = 0;
         }

@@ -252,6 +252,10 @@ void Buttons() {
         CHECK(in.plus && !in.minus && in.up && !in.down && in.rstick && !in.lstick && in.home);
         CHECK(Near(in.lx, 1.0f, 1e-6f) && Near(in.ly, -1.0f, 1e-2f) && Near(in.rx, 0.0f, 1e-6f));
         CHECK(in.AnyButton());
+        // A server that sends up as 0 (BetterJoy): flipped, that is up; nothing else moves.
+        Dsu::PadInput flipped = in;
+        Dsu::FlipSticks(flipped);
+        CHECK(Near(flipped.ly, 1.0f, 1e-2f) && flipped.lx == in.lx && flipped.rx == in.rx && flipped.a && flipped.up);
     }
     CHECK(!Dsu::ToSwitch(Dsu::PadSample{}).AnyButton());
 }

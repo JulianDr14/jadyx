@@ -1138,6 +1138,8 @@ const Catalog PortugueseBrazilCatalog = MakeCatalog({
     {Text::DsuPadRow, L"Controle {0}"},
     {Text::DsuPadMotionHint, L"Com giroscópio · ← →: quem ele controla"},
     {Text::DsuPadNoMotionHint, L"Sem giroscópio · ← →: quem ele controla"},
+    {Text::DsuPadFlipHint, L"X: inverter cima/baixo do analógico"},
+    {Text::DsuPadFlippedHint, L"Cima/baixo invertido · X: desfazer"},
     {Text::DsuAssignAuto, L"Automático"},
     {Text::DsuAssignAutoPlayer, L"Automático · Jogador {0}"},
     {Text::DsuAssignAutoWaiting, L"Automático · aperte um botão"},

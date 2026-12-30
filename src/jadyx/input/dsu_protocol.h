@@ -253,6 +253,13 @@ struct PadInput {
     return in;
 }
 
+/// Some servers (BetterJoy) send the sticks with up as 0, against the protocol: turns up and down
+/// around on both sticks.
+inline void FlipSticks(PadInput& in) {
+    in.ly = -in.ly;
+    in.ry = -in.ry;
+}
+
 /// The sample in the emulated pad's frame and units (motion_emu.h: X right, Y forward, Z up;
 /// rev/s and g, a pad lying flat reading (0, 0, -1)), as Eden's own DSU client maps it.
 [[nodiscard]] inline MotionSample ToPadFrame(const PadSample& pad) {

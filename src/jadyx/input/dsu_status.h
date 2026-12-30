@@ -55,6 +55,7 @@ struct DsuPadStatus {
     DsuAssign assign{};
     std::uint8_t player{};    ///< The player it plays now (1..8), 0 for none yet.
     bool motion{};            ///< It sends a gyro.
+    bool flip_sticks{};       ///< The player turned its sticks' up and down around.
     bool operator==(const DsuPadStatus&) const = default;
 };
 
