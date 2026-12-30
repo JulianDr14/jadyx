@@ -26,23 +26,31 @@ std::string Lowered(std::string text) {
     return text;
 }
 
-std::vector<std::string> ReadTop(const std::string& game_path) {
-    if (!HasUsableHeaderKey()) return {};
+/// Hands the root of the game's RomFS to `read`, while what it is read through is alive; does
+/// nothing when it cannot be read.
+template <typename Read>
+void WithRomFs(const std::string& game_path, Read read) try {
+    if (!HasUsableHeaderKey()) return;
     // As the library reads titles: a system for the loader's file services, never initialized.
     Core::System system;
     system.SetContentProvider(std::make_unique<FileSys::ContentProviderUnion>());
     system.SetFilesystem(MakeUwpFilesystem());
     system.GetFileSystemController().CreateFactories(*system.GetFilesystem());
     const auto file = system.GetFilesystem()->OpenFile(game_path, FileSys::OpenMode::Read);
-    if (!file) return {};
+    if (!file) return;
     const auto loader = Loader::GetLoader(system, file);
     FileSys::VirtualFile romfs;
-    if (!loader || loader->ReadRomFS(romfs) != Loader::ResultStatus::Success || !romfs) return {};
-    const auto root = FileSys::ExtractRomFS(romfs);
-    if (!root) return {};
-    std::vector<std::string> top;
-    for (const auto& folder : root->GetSubdirectories()) top.push_back(Lowered(folder->GetName()));
-    return top;
+    if (!loader || loader->ReadRomFS(romfs) != Loader::ResultStatus::Success || !romfs) return;
+    if (const auto root = FileSys::ExtractRomFS(romfs)) read(root);
+} catch (const std::exception& error) {
+    LOG_WARNING(Frontend, "Mods: cannot read the game's RomFS: {}", error.what());
+} catch (const winrt::hresult_error& error) {
+    LOG_WARNING(Frontend, "Mods: cannot read the game's RomFS: {:08X}", static_cast<std::uint32_t>(error.code()));
+}
+
+void AddFiles(const FileSys::VirtualDir& folder, const std::string& prefix, std::vector<std::string>& files) {
+    for (const auto& file : folder->GetFiles()) files.push_back(prefix + file->GetName());
+    for (const auto& inner : folder->GetSubdirectories()) AddFiles(inner, prefix + inner->GetName() + '/', files);
 }
 
 } // namespace
@@ -59,13 +67,9 @@ std::vector<std::string> GameRomFsTop(const std::string& game_path, const std::f
         return top;
     }
     std::vector<std::string> top;
-    try {
-        top = ReadTop(game_path);
-    } catch (const std::exception& error) {
-        LOG_WARNING(Frontend, "Mods: cannot read the game's RomFS: {}", error.what());
-    } catch (const winrt::hresult_error& error) {
-        LOG_WARNING(Frontend, "Mods: cannot read the game's RomFS: {:08X}", static_cast<std::uint32_t>(error.code()));
-    }
+    WithRomFs(game_path, [&](const FileSys::VirtualDir& root) {
+        for (const auto& folder : root->GetSubdirectories()) top.push_back(Lowered(folder->GetName()));
+    });
     LOG_INFO(Frontend, "Mods: the game's RomFS has {} top folders", top.size());
     if (!top.empty()) {
         std::string text;
@@ -75,6 +79,13 @@ std::vector<std::string> GameRomFsTop(const std::string& game_path, const std::f
         WriteFileAtomically(cache, text);
     }
     return top;
+}
+
+std::vector<std::string> GameRomFsFiles(const std::string& game_path) {
+    std::vector<std::string> files;
+    WithRomFs(game_path, [&](const FileSys::VirtualDir& root) { AddFiles(root, {}, files); });
+    LOG_INFO(Frontend, "Mods: the game's RomFS has {} files", files.size());
+    return files;
 }
 
 } // namespace Jadyx::Mods

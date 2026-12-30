@@ -20,6 +20,7 @@
 #include "jadyx/mods/mod_settings.h"
 #include "jadyx/mods/mod_web.h"
 #include "jadyx/network/error_report.h"
+#include "jadyx/storage/atomic_file.h"
 #include "jadyx/storage/storage_path.h"
 #include "jadyx/storage/utf8.h"
 #include "jadyx/storage/uwp_rom_storage.h"
@@ -59,6 +60,8 @@ const char* ErrorName(ModError error) {
     case ModError::Checksum: return "checksum";
     case ModError::NeedsSkyline: return "needs a plugin loader";
     case ModError::NeedsArcropolis: return "ARCropolis mod for another game";
+    case ModError::Documents: return "only documents";
+    case ModError::PcVersion: return "for the PC version";
     case ModError::NoSave: return "no save to replace";
     }
     return "unknown";
@@ -150,9 +153,24 @@ ModError NothingIn(const LayoutPlan& plan) {
     switch (plan.need) {
     case ModNeed::Skyline: return ModError::NeedsSkyline;
     case ModNeed::Arcropolis: return ModError::NeedsArcropolis;
+    case ModNeed::Documents: return ModError::Documents;
+    case ModNeed::PcVersion: return ModError::PcVersion;
     case ModNeed::None: break;
     }
     return ModError::NotAMod;
+}
+
+/// Where the archives inside an archive are extracted while the player picks and installs. Not in
+/// the mods folder: its scratch is cleared before each install.
+fs::path InnerFolder() {
+    return Web::CacheFolder() / "inner";
+}
+
+void ClearInner(ModsSnapshot& state) {
+    if (state.inner.empty()) return;
+    std::error_code ec;
+    fs::remove_all(InnerFolder(), ec);
+    state.inner.clear();
 }
 
 std::vector<FrameworkMod> FrameworkView(const std::vector<InstalledMod>& mods) {
@@ -221,8 +239,9 @@ ModSession::ModSession(std::uint64_t title_id_, std::string build_id_, std::stri
       downloads{Web::CacheFolder() / "downloads"} {
     Start(ModJob::Loading, [this](ModsSnapshot& state, std::stop_token) {
         ModDownloads::Trim(Web::CacheFolder() / "downloads");
-        Reload(state);
         std::error_code ec;
+        fs::remove_all(InnerFolder(), ec); // Left by an app closed while the player picked.
+        Reload(state);
         fs::create_directories(InboxFolder(), ec);
         ShowSources(state);
     });
@@ -372,7 +391,11 @@ void ModSession::Reload(ModsSnapshot& state) {
     const auto records = library.Load(Now());
     state.mods.clear();
     for (const auto& record : records)
-        state.mods.push_back({record, InspectFolder(library.FolderPath(record.folder)), {}, {}});
+        state.mods.push_back({record, InspectFolder(library.FolderPath(record.folder)), {}, {}, {}});
+    state.missing.clear();
+    if (title_id == ArcropolisTitle)
+        if (const auto log = ReadWholeFile(Common::FS::GetEdenPath(Common::FS::EdenPath::LogDir) / "jadyx_mods.txt"))
+            state.missing = FindMissingPlugins(*log);
     Analyze(state);
     state.free_space = library.FreeSpace();
     state.mods_bytes = 0;
@@ -391,6 +414,19 @@ void ModSession::Analyze(ModsSnapshot& state) const {
     for (std::size_t i = 0; i < state.mods.size(); ++i) {
         state.mods[i].compat = CheckCompat(state.mods[i].contents, build_id);
         state.mods[i].conflicts = std::move(conflicts[i]);
+        state.mods[i].missing.clear();
+    }
+    const auto has = [](const ModContents& mod, const std::string& file) {
+        return std::find(mod.files.begin(), mod.files.end(), file) != mod.files.end();
+    };
+    for (const auto& entry : state.missing) {
+        const bool there = std::any_of(state.mods.begin(), state.mods.end(), [&](const InstalledMod& other) {
+            return other.record.enabled && has(other.contents, "romfs/skyline/plugins/" + entry.plugin);
+        });
+        if (there) continue;
+        const auto code = "sdmc/ultimate/mods/" + entry.mod + "/plugin.nro";
+        for (auto& installed : state.mods)
+            if (has(installed.contents, code)) installed.missing.push_back(entry.plugin);
     }
 }
 
@@ -456,6 +492,7 @@ void ModSession::Open(std::size_t row) {
         state.archive = file.name;
         state.archive_volumes = file.volumes;
         state.candidates.clear();
+        ClearInner(state);
         state.origin = {SourceKind::Archive, Utf8(Utf8Path(file.path).filename())};
         state.origin_name.clear();
         state.replace.clear();
@@ -473,11 +510,12 @@ void ModSession::Open(std::size_t row) {
             return;
         }
         const auto archive_name = fs::path{std::u8string{file.path.begin(), file.path.end()}}.filename();
-        auto plan = PlanLayout(listing.items, TitleFolder(title_id), Utf8(archive_name), RomFsTop(), HasLoader());
+        auto plan = PlanArchive(listing.items, Utf8(archive_name));
+        if (plan.candidates.empty() && plan.need == ModNeed::None) plan = PlanInner(state, listing.items, stop);
         LOG_INFO(Frontend, "Mods: {} ({}) has {} files, {} mods", Utf16ToUtf8(file.name), listing.format,
                  listing.items.size(), plan.candidates.size());
         if (plan.candidates.empty()) {
-            state.error = NothingIn(plan);
+            if (state.error == ModError::None) state.error = NothingIn(plan);
             ReportProblem(state, "nothing in the archive installs", {}, {}, listing.items);
         }
         state.candidates = std::move(plan.candidates);
@@ -535,7 +573,10 @@ void ModSession::InstallPicked(ModsSnapshot& state, const std::vector<ModCandida
             state.updated = state.error == ModError::None;
         }
     } else {
-        auto volumes = OpenVolumes(state.archive_volumes);
+        const auto open = [&](std::size_t inner) {
+            return OpenVolumes(inner == 0 ? state.archive_volumes : state.inner.at(inner - 1));
+        };
+        auto volumes = open(picked.front().inner);
         if (volumes.empty()) {
             state.error = ModError::Unavailable;
         } else if (picked.front().save) {
@@ -551,9 +592,23 @@ void ModSession::InstallPicked(ModsSnapshot& state, const std::vector<ModCandida
                 LOG_WARNING(Frontend, "Mods: save not installed: {}", detail);
         } else {
             auto records = library.Load(Now());
-            state.error = library.Install(volumes, picked, state.origin, records, Now(), stop,
-                                          [this](std::uint64_t d, std::uint64_t t) { done = d; total = t; },
-                                          state.installed, detail);
+            state.installed = 0;
+            // Mods of the same archive follow each other; each archive inside is opened in turn.
+            for (auto first = picked.begin(); first != picked.end() && state.error == ModError::None;) {
+                const auto last = std::find_if(first, picked.end(),
+                                               [&](const ModCandidate& c) { return c.inner != first->inner; });
+                if (first != picked.begin()) volumes = open(first->inner);
+                if (volumes.empty()) {
+                    state.error = ModError::Unavailable;
+                    break;
+                }
+                std::size_t installed = 0;
+                state.error = library.Install(volumes, {first, last}, state.origin, records, Now(), stop,
+                                              [this](std::uint64_t d, std::uint64_t t) { done = d; total = t; },
+                                              installed, detail);
+                state.installed += installed;
+                first = last;
+            }
             if (state.error != ModError::None)
                 LOG_WARNING(Frontend, "Mods: install stopped after {} of {}: {}", state.installed,
                             picked.size(), detail);
@@ -576,6 +631,7 @@ void ModSession::InstallPicked(ModsSnapshot& state, const std::vector<ModCandida
         std::error_code ec;
         fs::remove(Utf8Path(state.downloaded), ec);
     }
+    ClearInner(state);
     state.downloaded.clear();
     state.replace.clear();
     state.origin_name.clear();
@@ -627,12 +683,117 @@ const std::vector<std::string>& ModSession::RomFsTop() {
     return *romfs_top;
 }
 
+LayoutPlan ModSession::PlanArchive(const std::vector<ArchiveItem>& items, const std::string& archive_name) {
+    auto plan = PlanLayout(items, TitleFolder(title_id), archive_name, RomFsTop(), HasLoader());
+    // ARCropolis' game keeps its files packed: none has a place in the RomFS by its name.
+    if (!plan.candidates.empty() || plan.need != ModNeed::None || title_id == ArcropolisTitle) return plan;
+    // Archives inside it are looked into instead: the game's whole RomFS takes a while to list.
+    if (std::any_of(items.begin(), items.end(), [](const ArchiveItem& item) { return IsArchiveName(item.path); }))
+        return plan;
+    if (!romfs_files) romfs_files = GameRomFsFiles(game_path);
+    return PlanByName(items, archive_name, *romfs_files);
+}
+
+LayoutPlan ModSession::PlanInner(ModsSnapshot& state, const std::vector<ArchiveItem>& items, std::stop_token stop) {
+    constexpr std::size_t MaxArchives = 16;
+    constexpr std::uint64_t Margin = 256ull << 20;
+    std::vector<FolderFile> files;
+    for (const auto& item : items)
+        if (const auto name = item.path.substr(item.path.rfind('/') + 1); !name.starts_with('.'))
+            files.push_back({item.path, item.path});
+    auto archives = GroupArchives(files);
+    if (archives.empty()) return {};
+    if (archives.size() > MaxArchives) archives.resize(MaxArchives);
+
+    // Numbered names: theirs can be long or repeat, and reading an archive does not need them.
+    const auto folder = InnerFolder();
+    std::vector<LayoutFile> wanted;
+    std::uint64_t bytes = 0;
+    for (std::size_t i = 0; i < archives.size(); ++i) {
+        auto& paths = state.inner.emplace_back();
+        for (const auto& volume : archives[i].volumes) {
+            const auto item = std::find_if(items.begin(), items.end(),
+                                           [&](const ArchiveItem& it) { return it.path == volume; });
+            const auto to = std::to_string(i) + '/' + std::to_string(paths.size());
+            wanted.push_back({volume, to, item->size});
+            bytes += item->size;
+            paths.push_back(Utf8(folder / to));
+        }
+    }
+    const auto free = library.FreeSpace();
+    if (free < Margin || bytes > free - Margin) {
+        state.inner.clear();
+        state.error = ModError::Space;
+        return {};
+    }
+    std::string detail;
+    std::error_code ec;
+    fs::remove_all(folder, ec);
+    {
+        auto volumes = OpenVolumes(state.archive_volumes);
+        const auto error = volumes.empty() ? ModError::Unavailable
+                                           : FromArchiveError(ExtractArchive(volumes, wanted, folder, free - Margin,
+                                                                             stop, {}, &detail));
+        if (error != ModError::None) {
+            LOG_WARNING(Frontend, "Mods: cannot extract the archives inside: {}", detail);
+            ClearInner(state);
+            state.error = error;
+            return {};
+        }
+    }
+
+    LayoutPlan plan;
+    ModError failed{};
+    std::size_t with_mods = 0;
+    for (std::size_t i = 0; i < archives.size() && !stop.stop_requested(); ++i) {
+        const auto name = archives[i].name.substr(archives[i].name.rfind('/') + 1);
+        auto volumes = OpenVolumes(state.inner[i]);
+        const auto listing = volumes.empty() ? ArchiveListing{ArchiveError::Unreadable, {}, {}, "cannot open"}
+                                             : ListArchive(volumes, stop);
+        if (listing.error != ArchiveError::None) {
+            LOG_WARNING(Frontend, "Mods: cannot read {} inside the archive: {}", name, listing.detail);
+            if (failed == ModError::None) failed = FromArchiveError(listing.error);
+            continue;
+        }
+        auto found = PlanArchive(listing.items, name);
+        LOG_INFO(Frontend, "Mods: {} inside the archive has {} files, {} mods", name, listing.items.size(),
+                 found.candidates.size());
+        if (plan.need == ModNeed::None) plan.need = found.need;
+        if (!found.candidates.empty()) ++with_mods;
+        for (auto& candidate : found.candidates) {
+            candidate.inner = i + 1;
+            plan.candidates.push_back(std::move(candidate));
+        }
+    }
+    if (stop.stop_requested()) {
+        plan.candidates.clear();
+        failed = ModError::Cancelled;
+    }
+    if (plan.candidates.empty()) {
+        ClearInner(state);
+        state.error = failed;
+        return plan;
+    }
+    // Variants packed one per archive often have the same folders inside: the archive tells them apart.
+    if (with_mods > 1) {
+        for (auto& candidate : plan.candidates) {
+            const auto& shown = archives[candidate.inner - 1].name;
+            auto name = shown.substr(shown.rfind('/') + 1);
+            name.resize(std::min(name.rfind('.'), name.size()));
+            if (name != candidate.name) candidate.name = name + " \xC2\xB7 " + candidate.name;
+        }
+    }
+    plan.need = ModNeed::None;
+    return plan;
+}
+
 void ModSession::InstallDownload(FinishedDownload download) {
     Start(ModJob::Installing, [this, download = std::move(download)](ModsSnapshot& state, std::stop_token stop) {
         const auto& request = download.request;
         state.archive = Utf8ToUtf16(request.title);
         state.archive_volumes = {Utf8(download.file)};
         state.candidates.clear();
+        ClearInner(state);
         state.origin = request.source;
         state.origin_name = request.name;
         state.replace = request.replace;
@@ -669,16 +830,16 @@ void ModSession::InstallDownload(FinishedDownload download) {
             if (!KeepDownload(state.error)) forget();
             return;
         }
-        auto plan = PlanLayout(listing.items, TitleFolder(title_id), request.source.archive, RomFsTop(),
-                               HasLoader());
+        auto plan = PlanArchive(listing.items, request.source.archive);
+        if (plan.candidates.empty() && plan.need == ModNeed::None) plan = PlanInner(state, listing.items, stop);
         LOG_INFO(Frontend, "Mods: download {} has {} files, {} mods", request.key, listing.items.size(),
                  plan.candidates.size());
         if (plan.candidates.empty()) {
             for (std::size_t i = 0; i < listing.items.size() && i < 12; ++i)
                 LOG_INFO(Frontend, "Mods:   {}", listing.items[i].path);
-            state.error = NothingIn(plan);
+            if (state.error == ModError::None) state.error = NothingIn(plan);
             ReportProblem(state, "nothing in the download installs", {}, {}, listing.items);
-            forget();
+            if (!KeepDownload(state.error)) forget();
             return;
         }
         NameAfter(plan.candidates, request.name);
@@ -698,6 +859,7 @@ void ModSession::Dismiss() {
         std::error_code ec;
         fs::remove(Utf8Path(view.downloaded), ec);
     }
+    ClearInner(view);
     view.candidates.clear();
     view.downloaded.clear();
     view.replace.clear();

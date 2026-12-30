@@ -724,8 +724,9 @@ Requirements: an Xbox Series X|S in Developer Mode, the package from the
 3. Start Jadyx and import your own keys and firmware in **Settings > File manager**, from a
    folder or ZIP on USB, or with the [Jadyx Portal](#jadyx-portal): **Jadyx Portal > Start
    portal**, then open its address on a PC or phone on the same network and enter the code.
-4. Add your own games from a USB drive or external folder, send them with the Jadyx Portal, or
-   copy them to `LocalState\games` with the Device Portal file explorer.
+4. Connect a USB drive with your own games: the library finds them by itself (**Settings > System >
+   Find games on USB drives**). You can also add a folder in the file manager, send games with the
+   Jadyx Portal, or copy them to `LocalState\games` with the Device Portal file explorer.
 
 ### Updating Jadyx
 

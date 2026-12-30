@@ -15,4 +15,8 @@ namespace Jadyx::Mods {
 /// lower-cased. Read once and kept in `cache`; empty when the game or its keys cannot be read.
 std::vector<std::string> GameRomFsTop(const std::string& game_path, const std::filesystem::path& cache);
 
+/// The path of every file in that RomFS, in its own case. Reads the game each time; empty when it
+/// or its keys cannot be read.
+std::vector<std::string> GameRomFsFiles(const std::string& game_path);
+
 } // namespace Jadyx::Mods
