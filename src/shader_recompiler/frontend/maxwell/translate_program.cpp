@@ -318,7 +318,7 @@ IR::Program TranslateProgram(ObjectPool<IR::Inst>& inst_pool, ObjectPool<IR::Blo
     }
     Optimization::CollectShaderInfoPass(env, program);
     Optimization::LayerPass(program, normalized_host_info);
-    Optimization::VendorWorkaroundPass(program);
+    Optimization::VendorWorkaroundPass(program, normalized_host_info);
 
     CollectInterpolationInfo(env, program);
     AddNVNStorageBuffers(program);

@@ -927,6 +927,8 @@ PipelineCache::PipelineCache(Tegra::MaxwellDeviceMemoryManager& device_memory_,
         .support_geometry_shader_passthrough = false,
         .support_conditional_barrier = false,
         .support_texture_remap = texture_remap.load(std::memory_order_relaxed),
+        // Series: ambient light spilled as halves came back negative and lit objects were black.
+        .has_broken_sign_extended_half = true,
     };
     host_info.ApplyDescriptorLimitPolicy();
     profile.sanitize_cube_directions = GetCubeDirectionSanitize();
