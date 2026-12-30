@@ -555,8 +555,8 @@ lasts 5 minutes and works once; five wrong tries a minute are allowed.
   storage on `D:`. Each upload is checked before it reaches the library, so an incomplete or
   damaged file never shows up as a game, and the page says whether a file was cut short or damaged.
 - **Library** shows the console's games with their covers. For each one it sends updates and DLC
-  (`.nsp` or `.xci`), downloads and loads [saves](#saves), and deletes content or the game, with a
-  second press to confirm.
+  (`.nsp` or `.xci`), downloads and loads [saves](#saves), moves a game or its content between
+  internal storage and `D:`, and deletes content or the game, with a second press to confirm.
 - **System** receives keys (`prod.keys`, `title.keys` or a `.zip`) and firmware (a `.zip`, the loose
   `.nca` files or their folder). Nothing is installed until you confirm a review that compares the
   installed and the new firmware version and key generation, and warns about downgrades and keys

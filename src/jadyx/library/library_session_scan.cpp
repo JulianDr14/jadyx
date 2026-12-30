@@ -160,6 +160,7 @@ void LibrarySession::StartScan(StorageFolder added) {
         RefreshSystemVersions(stop);
         std::error_code ec;
         std::filesystem::create_directories(root, ec);
+        DropUnfinishedGameMoves(root);
         auto result = ScanGameLibrary(root, stop);
         // The filesystem's own text is English whatever the interface language: log it only.
         if (!result.error.empty()) {

@@ -151,6 +151,25 @@ std::string MoveContent(std::uint64_t application, const std::string& id, bool d
     return {};
 }
 
+bool MoveSources(std::uint64_t application, const std::vector<std::pair<std::string, std::string>>& renamed) {
+    const auto store = DefaultStore();
+    Catalog catalog;
+    if (store.Load(catalog) != Error::None) return false;
+    bool changed{};
+    for (auto& r : catalog.revisions) {
+        if (r.internal || r.application != application) continue;
+        for (const auto& [from, to] : renamed) {
+            if (r.source != from) continue;
+            r.source = to;
+            r.source_stamp = StorageFileStamp(to);
+            changed = true;
+            break;
+        }
+    }
+    // Twice, like a removal: the backup generation would otherwise name the old file.
+    return !changed || (store.Save(catalog) == Error::None && store.Save(catalog) == Error::None);
+}
+
 std::string RemoveContent(std::uint64_t application, const std::string& id) {
     const auto store = DefaultStore();
     Catalog catalog;

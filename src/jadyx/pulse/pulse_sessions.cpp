@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 #include <windows.h>
+#include <appmodel.h>
 #include <bcrypt.h>
 
 #include <algorithm>
@@ -9,6 +10,7 @@
 #include <cstring>
 #include <ctime>
 #include <mutex>
+#include <set>
 #include <stdexcept>
 #include <vector>
 
@@ -23,6 +25,7 @@
 #include "jadyx/pulse/pulse_sessions.h"
 #include "jadyx/settings/system_settings.h"
 #include "jadyx/settings/uwp_system_settings.h"
+#include "jadyx/storage/storage_location.h"
 
 #pragma comment(lib, "bcrypt.lib")
 
@@ -74,22 +77,101 @@ std::uint64_t Slot(std::string_view launch_path) {
 // Who hears the publication steps of the save in progress (Save sets it).
 const std::function<void(const char*)>* save_phase{};
 
-// One Store owns the folder for the whole process (pulse_store.h).
-Common::Pulse::Store& Sessions() {
+void ReportStep(Common::Pulse::PublishStep step) {
+    if (!save_phase || !*save_phase) return;
+    using enum Common::Pulse::PublishStep;
+    switch (step) {
+    case Write: (*save_phase)("write"); break;
+    case Verify: (*save_phase)("verify"); break;
+    case Sync: (*save_phase)("sync"); break;
+    case Replace: (*save_phase)("replace"); break;
+    default: break;
+    }
+}
+
+// Every app of the console can open D:, and each installed Jadyx prunes the sessions it cannot
+// read: a folder per package keeps a beta from deleting the release's.
+std::filesystem::path DeveloperSessions() {
+    wchar_t family[PACKAGE_FAMILY_NAME_MAX_LENGTH + 1]{};
+    UINT32 length = static_cast<UINT32>(std::size(family));
+    if (GetCurrentPackageFamilyName(&length, family) != ERROR_SUCCESS) return {};
+    return DeveloperFiles() / L"Jadyx" / L"pulse" / family;
+}
+
+// One Store owns each folder for the whole process (pulse_store.h): LocalState's, always there,
+// and D:'s while Dev Mode's storage is. The console caps the first for all its apps together and a
+// session takes up to a few GiB, so new ones go to D: when they fit.
+Common::Pulse::Store& InternalSessions() {
     static Common::Pulse::Store store{
         Common::FS::GetEdenPath(Common::FS::EdenPath::EdenDir) / "pulse" / "sessions",
-        Common::Pulse::DefaultQuota, [](Common::Pulse::PublishStep step) {
-            if (!save_phase || !*save_phase) return;
-            using enum Common::Pulse::PublishStep;
-            switch (step) {
-            case Write: (*save_phase)("write"); break;
-            case Verify: (*save_phase)("verify"); break;
-            case Sync: (*save_phase)("sync"); break;
-            case Replace: (*save_phase)("replace"); break;
-            default: break;
-            }
-        }};
+        Common::Pulse::DefaultQuota, ReportStep};
     return store;
+}
+
+Common::Pulse::Store* DeveloperStore() {
+    static const auto folder = DeveloperSessions();
+    if (folder.empty() || !DeveloperStorageAvailable()) return nullptr;
+    static Common::Pulse::Store store{folder, Common::Pulse::DefaultQuota, ReportStep};
+    return &store;
+}
+
+std::vector<Common::Pulse::Store*> Stores() {
+    std::vector<Common::Pulse::Store*> stores{&InternalSessions()};
+    if (auto* developer = DeveloperStore()) stores.push_back(developer);
+    return stores;
+}
+
+struct Stored {
+    Common::Pulse::Store* store;
+    Common::Pulse::Entry entry;
+};
+
+/// The sessions of both folders, the newest first.
+std::vector<Stored> All() {
+    std::vector<Stored> all;
+    for (auto* store : Stores())
+        for (auto& entry : store->List()) all.push_back({store, std::move(entry)});
+    std::stable_sort(all.begin(), all.end(),
+                     [](const Stored& a, const Stored& b) { return a.entry.modified > b.entry.modified; });
+    return all;
+}
+
+/// A game keeps one session: `kept`'s folder has it now, and an older one elsewhere must never
+/// come back after it. A failed delete is harmless while the newer one lives, and Prune retries.
+void DropOthers(const Common::Pulse::Store& kept, std::string_view key) {
+    for (auto* store : Stores()) {
+        if (store == &kept) continue;
+        try {
+            store->Discard(key);
+        } catch (...) {
+        }
+    }
+}
+
+/// Where a session of up to `bytes` goes.
+Common::Pulse::Store& StoreFor(std::uint64_t bytes) {
+    if (auto* developer = DeveloperStore()) {
+        std::error_code ec;
+        const auto folder = DeveloperSessions();
+        std::filesystem::create_directories(folder, ec);
+        const auto space = ec ? std::filesystem::space_info{} : std::filesystem::space(folder, ec);
+        const auto reserve = StorageReserveFor(folder);
+        if (!ec && space.available > reserve && space.available - reserve >= bytes) return *developer;
+    }
+    return InternalSessions();
+}
+
+/// The session of `identity` this build can resume.
+std::optional<Stored> Resumable(const Common::Pulse::Identity& identity) {
+    const auto key = Common::Pulse::StorageKey(identity);
+    for (auto& stored : All()) {
+        const auto& entry = stored.entry;
+        if (entry.key != key || entry.state != Common::Pulse::EntryState::Available) continue;
+        // Only the newest: an older one would take the game back.
+        if (entry.header_valid && Common::Pulse::Compatible(entry.identity, identity)) return std::move(stored);
+        return std::nullopt;
+    }
+    return std::nullopt;
 }
 
 std::mutex notice_mutex;
@@ -123,24 +205,20 @@ Common::Pulse::Identity IdentityFor(std::string_view launch_path, std::span<cons
 }
 
 bool CanResume(const Common::Pulse::Identity& identity) {
-    const auto key = Common::Pulse::StorageKey(identity);
-    for (const auto& entry : Sessions().List()) {
-        if (entry.key == key && entry.state == Common::Pulse::EntryState::Available &&
-            entry.header_valid && Common::Pulse::Compatible(entry.identity, identity)) {
-            return true;
-        }
-    }
-    return false;
+    return Resumable(identity).has_value();
 }
 
 void Resume(Core::System& system, const Common::Pulse::Identity& identity,
             const std::function<void(const Kernel::ProcessLayoutPin&)>& load) {
+    const auto stored = Resumable(identity);
+    if (!stored) throw std::runtime_error("Pulse: the session is gone");
     Core::Pulse::ProcessRestore restore{system, load};
-    Sessions().RestoreAndConsume(Common::Pulse::StorageKey(identity), identity, DecodedLimit,
+    stored->store->RestoreAndConsume(Common::Pulse::StorageKey(identity), identity, DecodedLimit,
                                  [&](Common::Pulse::Section section, std::uint64_t offset,
                                      std::span<const std::uint8_t> data) {
                                      restore.Consume(section, offset, data);
                                  });
+    DropOthers(*stored->store, Common::Pulse::StorageKey(identity));
     restore.Finish();
 }
 
@@ -162,14 +240,16 @@ std::string Save(Core::System& system, const Common::Pulse::Identity& identity,
         const auto checkpoint =
             Core::Pulse::ProcessCheckpoint::CaptureAtBarrier(system, CaptureBudget, retries, phase);
         std::uint64_t next_check = MemoryCheckStep;
-        Sessions().Publish(Common::Pulse::StorageKey(identity), identity, checkpoint.MaxEncodedSize(),
-                           checkpoint.DecodedSize(),
-                           [&](Common::Pulse::Writer& writer) { checkpoint.Write(writer); }, {},
-                           [&](std::uint64_t written) {
-                               if (written < next_check) return;
-                               next_check = written + MemoryCheckStep;
-                               require(MemoryFloor);
-                           });
+        const auto key = Common::Pulse::StorageKey(identity);
+        auto& store = StoreFor(checkpoint.MaxEncodedSize());
+        store.Publish(key, identity, checkpoint.MaxEncodedSize(), checkpoint.DecodedSize(),
+                      [&](Common::Pulse::Writer& writer) { checkpoint.Write(writer); }, {},
+                      [&](std::uint64_t written) {
+                          if (written < next_check) return;
+                          next_check = written + MemoryCheckStep;
+                          require(MemoryFloor);
+                      });
+        DropOthers(store, key);
         return {};
     } catch (const std::exception& e) {
         void(system.Pause());
@@ -180,22 +260,28 @@ std::string Save(Core::System& system, const Common::Pulse::Identity& identity,
 }
 
 void Prune() {
-    std::vector<Common::Pulse::Entry> entries;
+    std::vector<Stored> all;
     try {
-        entries = Sessions().List();
+        all = All();
     } catch (...) {
         return; // An unreadable folder: nothing is deleted.
     }
-    for (const auto& entry : entries) {
+    std::set<std::string> newest;
+    for (const auto& [store, entry] : all) {
         try {
+            // The newest first: a second one of the same game is what a cut save left behind.
+            if (entry.state == Common::Pulse::EntryState::Available && !newest.insert(entry.key).second) {
+                store->Discard(entry.key);
+                continue;
+            }
             switch (entry.state) {
             case Common::Pulse::EntryState::Consumed:
                 // Already resumed: never restored again, only taking space.
-                Sessions().DropConsumed(entry.key);
+                store->DropConsumed(entry.key);
                 break;
             case Common::Pulse::EntryState::UnknownFormat:
                 // An archive format this build does not know.
-                Sessions().Discard(entry.key);
+                store->Discard(entry.key);
                 break;
             case Common::Pulse::EntryState::Available:
                 if (!entry.header_valid) break;
@@ -203,7 +289,7 @@ void Prune() {
                 // this Pulse version resumes it again.
                 if (const auto version = Common::Pulse::VersionOf(entry.identity.revision);
                     !version || !Common::Pulse::Compatible(*version, Common::Pulse::CurrentVersion)) {
-                    Sessions().Discard(entry.key);
+                    store->Discard(entry.key);
                 }
                 break;
             case Common::Pulse::EntryState::Corrupt:
@@ -219,7 +305,7 @@ std::optional<Kept> Find(std::string_view launch_path) {
     const auto slot = Slot(launch_path);
     std::optional<Kept> kept;
     try {
-        for (const auto& entry : Sessions().List()) {
+        for (const auto& [store, entry] : All()) {
             if (entry.state != Common::Pulse::EntryState::Available || !entry.header_valid ||
                 entry.identity.program_id != slot) {
                 continue;
@@ -239,8 +325,8 @@ std::optional<Kept> Find(std::string_view launch_path) {
 bool Discard(std::string_view launch_path) {
     const auto slot = Slot(launch_path);
     try {
-        for (const auto& entry : Sessions().List()) {
-            if (entry.identity.program_id == slot) Sessions().Discard(entry.key);
+        for (const auto& [store, entry] : All()) {
+            if (entry.identity.program_id == slot) store->Discard(entry.key);
         }
         return true;
     } catch (...) {

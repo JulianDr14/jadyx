@@ -3,6 +3,8 @@
 #pragma once
 #include <filesystem>
 #include <string>
+#include <utility>
+#include <vector>
 #include "jadyx/content/content_service.h"
 
 namespace Jadyx::Content {
@@ -28,6 +30,10 @@ std::string ImportUploadedContent(const std::filesystem::path& package, Kind kin
 /// points at it; an old internal copy is deleted after. "" when it is already there.
 std::string MoveContent(std::uint64_t application, const std::string& id, bool developer,
                         std::stop_token stop = {}, Progress progress = {});
+
+/// The game's own file moved (old path, new path): the updates/DLC read from inside it are found
+/// at the new one. Call it while both files exist. False when the catalog could not be saved.
+bool MoveSources(std::uint64_t application, const std::vector<std::pair<std::string, std::string>>& renamed);
 
 /// Deletes one update/DLC registered for `application`, internal copy included.
 std::string RemoveContent(std::uint64_t application, const std::string& id);

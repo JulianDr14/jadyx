@@ -3,9 +3,9 @@
 #pragma once
 
 // Dev Mode's own storage on D: (the size players set in "Manage dev storage"). Everything stays
-// in LocalState except the games, updates and DLC a Jadyx Portal upload (or move) sends there:
-// the library lists and deletes them next to the internal ones. That storage outlives the app but
-// is erased whenever its size changes.
+// in LocalState except the games, updates and DLC a Jadyx Portal upload (or move) sends there,
+// which the library lists and deletes next to the internal ones, and the Pulse sessions, which go
+// there while it has room. That storage outlives the app but is erased whenever its size changes.
 
 #include <cstdint>
 #include <filesystem>

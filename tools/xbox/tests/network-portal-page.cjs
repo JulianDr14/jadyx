@@ -178,28 +178,33 @@ async function systemScenario(kind,zip,language){
 }
 
 async function libraryScenario(language){
- const elements=new Map(),requests=[];
+ const elements=new Map(),requests=[];let poll;
  const make=tag=>{const n={...dom(),tag,value:'',textContent:'',files:[],hidden:false,disabled:false,style:{},dataset:{},children:[],listeners:{},
   addEventListener:(event,callback)=>{n.listeners[event]=callback;},
   append:(...c)=>n.children.push(...c),replaceChildren:(...c)=>{n.children=c;}};return n;};
  const element=id=>{if(!elements.has(id))elements.set(id,make('#'+id));return elements.get(id);};
  const click=n=>n.listeners.click();
  const app='0100000000010000',item='d'.repeat(64),upload='e'.repeat(32),length=3*1048576+5;
- let games=[{id:app,name:'Game',developer:'Dev',version:'1.0.0',removable:true}],contents=[{id:item,kind:'update',name:'Update',version:'1.0.1',bytes:1048576,internal:true}];
- let removal={serial:0,game:'',content:'',phase:'',error:''},content={},revision=1;
+ let games=[{id:app,name:'Game',developer:'Dev',version:'1.0.0',removable:true,internal_bytes:3*1048576,developer_bytes:0}],contents=[{id:item,kind:'update',name:'Update',version:'1.0.1',bytes:1048576,internal:true}];
+ let removal={serial:0,game:'',content:'',phase:'',error:''},content={},revision=1,moveError='',space={};
  const response=(status,data={},headers={})=>({status,ok:status>=200&&status<300,json:async()=>JSON.parse(JSON.stringify(data)),headers:{get:k=>headers[k]??null}});
  const fetch=async(url,request={})=>{
   if(url==='/api/v1/pair')return response(200,{session:'test-session'});
   assert.equal(request.headers.Authorization,'Bearer test-session');requests.push((request.method||'GET')+' '+url);
   // The console runs a queued deletion before the next status read.
   if(url==='/api/v1/status'){
-   if(removal.phase==='pending'){removal={...removal,phase:'complete'};
-    if(removal.content)contents=contents.filter(c=>c.id!==removal.content);else{games=[];revision++;}}
-   return response(200,{uploads:true,transfer:{},library:true,content,install:{done:0,total:0},removal});
+   if(removal.phase==='pending'){removal={...removal,phase:removal.destination&&moveError?'failed':'complete',error:removal.destination?moveError:''};
+    if(removal.destination){if(!moveError){const g=games[0],bytes=g.internal_bytes||g.developer_bytes,dev=removal.destination==='developer';
+     games=[{...g,internal_bytes:dev?0:bytes,developer_bytes:dev?bytes:0}];revision++;}}
+    else if(removal.content)contents=contents.filter(c=>c.id!==removal.content);else{games=[];revision++;}}
+   return response(200,{uploads:true,transfer:{},library:true,content:{...space,...content},install:{done:0,total:0},removal});
   }
   if(url==='/api/v1/library')return response(200,{revision,games});
   if(url.endsWith('/cover'))return response(404,{error:'cover'});
   if(url==='/api/v1/library/'+app+'/content')return response(200,{contents});
+  if(request.method==='POST'&&url.startsWith('/api/v1/library/'+app+'/')){
+   removal={serial:removal.serial+1,game:app,content:'',destination:url.split('/').at(-1),phase:'pending',error:''};return response(202,{removal});
+  }
   if(request.method==='DELETE'&&url.startsWith('/api/v1/library/'+app)){
    const id=url.split('/content/')[1]||'';removal={serial:removal.serial+1,game:app,content:id,phase:'pending',error:''};return response(202,{removal});
   }
@@ -223,7 +228,7 @@ async function libraryScenario(language){
  const file={name:'patch.nsp',size:length,lastModified:1,slice:(start,end=length)=>({size:end-start,arrayBuffer:async()=>new Uint8Array(end-start).buffer})};
  const context=vm.createContext({document:{getElementById:element,createElement:make,documentElement:{},body:{classList:{toggle(){},add(){},remove(){}},append(){}}},navigator:{language},location:{search:'',hash:''},URLSearchParams,TextEncoder,Uint8Array,Uint32Array,DataView,
   performance,XMLHttpRequest:XHR,fetch,URL:{createObjectURL:()=>'blob:x',revokeObjectURL(){}},btoa:v=>Buffer.from(v,'binary').toString('base64'),
-  setTimeout:(cb,ms)=>{if(!(ms>=6000))queueMicrotask(cb);return 1;},clearTimeout:()=>{},setInterval:()=>1,clearInterval:()=>{}});
+  setTimeout:(cb,ms)=>{if(!(ms>=6000))queueMicrotask(cb);return 1;},clearTimeout:()=>{},setInterval:callback=>{poll=callback;return 1;},clearInterval:()=>{}});
  vm.runInContext(script,context);
  element('code').value='1234';await element('pair').listeners.submit({preventDefault(){}});
  await delay();
@@ -238,6 +243,18 @@ async function libraryScenario(language){
  assert.notEqual(element('library-note').textContent,'');
  element('content-files').files=[file];await click(element('content-send'));await delay();
  assert.equal(content.phase,'complete');assert.equal(element('items').children.length,1,'installed update is listed');
+ // The game moves to D: and back; without Dev storage, or without room, it cannot.
+ const mover=()=>element('game-move').children[0],place=()=>element('game-where').children.map(c=>c.className).join();
+ assert.equal(place(),'loc');assert.equal(mover(),undefined,'no Dev storage: nothing to press');
+ space={developer_available:true,free_bytes:2**30,developer_free_bytes:1048576};await poll();await delay();
+ assert.equal(mover().disabled,true,'a game that does not fit cannot move');
+ space.developer_free_bytes=2**33;await poll();await delay();assert.equal(mover().disabled,false);
+ moveError='pulse';await click(mover());await delay();await poll();await delay();
+ assert.ok(requests.includes('POST /api/v1/library/'+app+'/developer'));assert.match(element('message').textContent,/Pulse/);assert.equal(place(),'loc');
+ moveError='';await click(mover());await delay();await poll();await delay();
+ assert.equal(place(),'loc dev');assert.equal(element('game').hidden,false,'a moved game stays open');assert.match(element('library-note').textContent,/D:/);
+ await click(mover());await delay();await poll();await delay();
+ assert.ok(requests.includes('POST /api/v1/library/'+app+'/internal'));assert.equal(place(),'loc');
  await click(element('game-remove'));assert.ok(!requests.includes('DELETE /api/v1/library/'+app));
  await click(element('game-remove'));assert.ok(requests.includes('DELETE /api/v1/library/'+app));
  await delay();assert.equal(element('game').hidden,true);assert.equal(element('library-list').hidden,false);assert.equal(element('games').children.length,0);
