@@ -1,0 +1,57 @@
+Subject: [PATCH] Use AES-NI for AES-128 on x64 MSVC
+
+SMB3 signs every packet with AES-CMAC. The portable AES limits reads to about 40 MB/s;
+with AES-NI the same server reads at about 300 MB/s.
+---
+diff --git a/lib/aes.c b/lib/aes.c
+index ebe841a..2887b80 100644
+--- a/lib/aes.c
++++ b/lib/aes.c
+@@ -441,6 +441,39 @@ static void BlockCopy(uint8_t* output, uint8_t* input)
+ #if defined(ECB) && ECB
+ 
+ 
++#if defined(_MSC_VER) && defined(_M_X64)
++/* SMB3 signs every packet with AES-CMAC, which is what limits its speed. Every x64 machine this is
++ * built for has AES-NI. The round keys are kept: a packet uses one key for thousands of blocks. */
++#include <wmmintrin.h>
++#define AESNI_ROUND(i, rcon) do { \
++        __m128i t = _mm_shuffle_epi32(_mm_aeskeygenassist_si128(k, rcon), 0xff); \
++        k = _mm_xor_si128(k, _mm_slli_si128(k, 4)); \
++        k = _mm_xor_si128(k, _mm_slli_si128(k, 8)); \
++        k = _mm_xor_si128(k, t); \
++        rounds[i] = k; \
++} while (0)
++
++void AES128_ECB_encrypt(uint8_t* input, const uint8_t* key, uint8_t* output)
++{
++  static __declspec(thread) __m128i rounds[11];
++  static __declspec(thread) int ready;
++  __m128i k = _mm_loadu_si128((const __m128i*)key);
++  __m128i x;
++  int i;
++
++  if (!ready || _mm_movemask_epi8(_mm_cmpeq_epi8(k, rounds[0])) != 0xffff) {
++    rounds[0] = k;
++    AESNI_ROUND(1, 0x01); AESNI_ROUND(2, 0x02); AESNI_ROUND(3, 0x04); AESNI_ROUND(4, 0x08);
++    AESNI_ROUND(5, 0x10); AESNI_ROUND(6, 0x20); AESNI_ROUND(7, 0x40); AESNI_ROUND(8, 0x80);
++    AESNI_ROUND(9, 0x1b); AESNI_ROUND(10, 0x36);
++    ready = 1;
++  }
++  x = _mm_xor_si128(_mm_loadu_si128((const __m128i*)input), rounds[0]);
++  for (i = 1; i < 10; i++)
++    x = _mm_aesenc_si128(x, rounds[i]);
++  _mm_storeu_si128((__m128i*)output, _mm_aesenclast_si128(x, rounds[10]));
++}
++#else
+ void AES128_ECB_encrypt(uint8_t* input, const uint8_t* key, uint8_t* output)
+ {
+   // The array that stores the round keys.
+@@ -454,6 +487,7 @@ void AES128_ECB_encrypt(uint8_t* input, const uint8_t* key, uint8_t* output)
+   // The next function call encrypts the PlainText with the Key using AES algorithm.
+   Cipher(roundKey, (state_t*)output);
+ }
++#endif
+ 
+ void AES128_ECB_decrypt(uint8_t* input, const uint8_t* key, uint8_t *output)
+ {

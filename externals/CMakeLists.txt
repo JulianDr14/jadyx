@@ -278,6 +278,9 @@ if (CMAKE_SYSTEM_NAME STREQUAL "WindowsStore")
 
     AddJsonPackage(NAME libarchive DOWNLOAD_ONLY)
     add_subdirectory(libarchive)
+
+    # libsmb2: games folders on a NAS or a PC (src/jadyx/storage/network_smb.cpp).
+    AddJsonPackage(libsmb2)
 endif()
 
 # VMA

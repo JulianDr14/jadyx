@@ -38,7 +38,7 @@ struct ConfigurationPanel {
 };
 /// Rows of the settings home, in order.
 enum ConfigurationHomeRow : size_t { HomeSystem, HomeGraphics, HomeControllers, HomeFiles, HomeRowCount };
-enum FileManagerNetworkRow : size_t { FilesNetwork = 5, FilesNetworkAddress, FilesNetworkCode, FilesSources };
+enum FileManagerNetworkRow : size_t { FilesAddNetwork = 5, FilesNetwork, FilesNetworkAddress, FilesNetworkCode, FilesSources };
 inline size_t ConfigurationRowCount(const ConfigurationPanel& panel) {
     return panel.files ? FilesSources + panel.status.sources.size() : HomeRowCount;
 }

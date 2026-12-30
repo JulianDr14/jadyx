@@ -261,6 +261,8 @@ void LibrarySession::PollImport() {
                                                       error == "external" ? T::GameRemoveExternal : T::GameRemoveFailed) :
                                     move ? T::ContentMoved : content ? T::ContentRemoved :
                                     storage_job == StorageJob::Removal && removed_copy ? T::GameCopyRemoved : T::GameRemoved);
+                } else if (storage_job == StorageJob::NetworkFolder) {
+                    configuration.notice = error.empty() ? std::wstring{Tr(T::NetworkFolderAdded)} : Wide(error);
                 } else {
                     configuration.notice = error.empty() ? std::wstring{Tr(storage_job==StorageJob::PortalSystem&&network_portal.Status().system.phase!="complete"?T::SystemReviewReady:T::ImportDone)} :
                         storage_job != StorageJob::Files ? std::wstring{Tr(T::ImportFailedKept)} : Wide(error);

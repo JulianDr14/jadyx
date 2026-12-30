@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "jadyx/storage/uwp_file_manager.h"
 #include "jadyx/i18n/localization.h"
+#include "jadyx/storage/network_source.h"
 #include "jadyx/storage/storage_path.h"
 #include <algorithm>
 #include <array>
@@ -106,10 +107,13 @@ FileSetupStatus ReadFileSetupStatus() {
         auto name = std::filesystem::path{std::wstring{entry.Metadata}}.filename().wstring();
         result.sources.push_back({token, name.empty() ? std::wstring{I18n::Tr(I18n::Text::UsbFolder)} : name});
     }
+    for (const auto& source : NetworkSources())
+        result.sources.push_back({source.token, std::wstring{winrt::to_hstring(source.name)}});
     return result;
 }
 void ForgetGameFolder(std::string_view token) {
     if (!Jadyx::IsGameToken(token)) throw std::invalid_argument("not a game folder token");
+    if (IsNetworkToken(token)) return ForgetNetworkSource(token);
     StorageApplicationPermissions::FutureAccessList().Remove(winrt::to_hstring(token));
 }
 
