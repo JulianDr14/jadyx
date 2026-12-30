@@ -39,6 +39,18 @@ inline constexpr std::uint8_t MotionModeCount = 2;
 enum class MotionSource : std::uint8_t { RightStick, LeftStick, Mouse, Phone };
 inline constexpr std::uint8_t MotionSourceCount = 4;
 
+/// What a stick does to it, per game (MotionSource's sticks only).
+enum class MotionStickMode : std::uint8_t {
+    Lean, ///< Where the stick points is how far it leans; let go and it lies flat again.
+    Turn, ///< Held, the stick keeps turning it, as a hand aims it at the screen; let go and it
+          ///< stays there. For games with a cursor.
+};
+inline constexpr std::uint8_t MotionStickModeCount = 2;
+
+/// How much the stick moves it, per game, in percent: a steering wheel that turns little can still
+/// lean it all the way.
+inline constexpr std::uint8_t MotionStickSensitivitySteps[] = {25, 50, 75, 100, 125, 150, 200, 250};
+
 /// The button that shakes it, by the Xbox pad's names; the game no longer sees it either.
 enum class MotionShakeButton : std::uint8_t {
     StickClick, ///< Pressing the gyro stick itself (the right one when the mouse moves it).
@@ -124,7 +136,9 @@ public:
     static constexpr float ShakeHz = 6.0f;
     /// How far one pixel of mouse motion turns it at 100 % sensitivity.
     static constexpr float MouseRadiansPerPixel = 0.1f * std::numbers::pi_v<float> / 180.0f;
-    /// The mouse never tips it past this nose up or down, so gravity stays readable.
+    /// How fast a stick held all the way turns it (MotionStickMode::Turn), per second.
+    static constexpr float StickTurnRadians = 90.0f * std::numbers::pi_v<float> / 180.0f;
+    /// Neither the mouse nor a turning stick ever tips it past this nose up or down, so gravity stays readable.
     static constexpr float MaxMousePitchRadians = 80.0f * std::numbers::pi_v<float> / 180.0f;
 
     void SetMode(MotionMode next) {
@@ -144,9 +158,17 @@ public:
         shake_amount = 0.0f;
     }
 
-    /// Advances `dt` seconds. `shaking` is the shake button; Off ignores the stick and it.
-    MotionSample Step(float dt, float stick_x, float stick_y, bool shaking) {
+    /// Advances `dt` seconds. `shaking` is the shake button; Off ignores the stick and it. Above
+    /// 100 % the stick leans it all the way before its edge, below it never does.
+    MotionSample Step(float dt, float stick_x, float stick_y, bool shaking,
+                      float sensitivity_percent = 100.0f) {
         dt = std::clamp(dt, 0.0005f, 0.1f);
+        if (sensitivity_percent != 100.0f) {
+            const float scale = sensitivity_percent / 100.0f;
+            const float reach = std::max(std::hypot(stick_x, stick_y) * scale, 1.0f);
+            stick_x *= scale / reach;
+            stick_y *= scale / reach;
+        }
         const Quat before = orientation;
         mouse_yaw = mouse_pitch = 0.0f;
         if (mode == MotionMode::On) {
@@ -166,12 +188,27 @@ public:
     /// by `sensitivity_percent`. Right turns the controller right (about its Z, as when aiming)
     /// and up lifts its front edge (about its X); it stays where the mouse left it.
     MotionSample StepMouse(float dt, float dx, float dy, float sensitivity_percent, bool shaking) {
+        const float scale = MouseRadiansPerPixel * sensitivity_percent / 100.0f;
+        return Turn(std::clamp(dt, 0.0005f, 0.1f), dx * scale, -dy * scale, shaking);
+    }
+
+    /// Advances `dt` seconds with a stick that turns it (MotionStickMode::Turn), as the mouse does:
+    /// right turns it right and up lifts its front edge, slowly near the middle for a fine aim.
+    MotionSample StepStickTurn(float dt, float stick_x, float stick_y, bool shaking,
+                               float sensitivity_percent = 100.0f) {
         dt = std::clamp(dt, 0.0005f, 0.1f);
+        const float speed = std::min(std::hypot(stick_x, stick_y), 1.0f) * StickTurnRadians *
+                            (sensitivity_percent / 100.0f) * dt;
+        return Turn(dt, stick_x * speed, stick_y * speed, shaking);
+    }
+
+private:
+    /// Turns it by `right` and `up` radians from where it was.
+    MotionSample Turn(float dt, float right, float up, bool shaking) {
         const Quat before = orientation;
         if (mode == MotionMode::On) {
-            const float scale = MouseRadiansPerPixel * sensitivity_percent / 100.0f;
-            mouse_yaw = std::remainder(mouse_yaw - dx * scale, 2.0f * std::numbers::pi_v<float>);
-            mouse_pitch = std::clamp(mouse_pitch - dy * scale, -MaxMousePitchRadians, MaxMousePitchRadians);
+            mouse_yaw = std::remainder(mouse_yaw - right, 2.0f * std::numbers::pi_v<float>);
+            mouse_pitch = std::clamp(mouse_pitch + up, -MaxMousePitchRadians, MaxMousePitchRadians);
             // Yaw about the world's up, then pitch about the controller's own X: no roll creeps in.
             orientation =
                 (Quat::AxisAngle({0, 0, 1}, mouse_yaw) * Quat::AxisAngle({1, 0, 0}, mouse_pitch)).Normalized();
@@ -182,7 +219,6 @@ public:
         return Sample(before, dt, shaking);
     }
 
-private:
     /// The sample for the turn from `before` to `orientation` over `dt`, with the shake.
     MotionSample Sample(Quat before, float dt, bool shaking) {
         MotionSample sample;
@@ -224,7 +260,7 @@ private:
 
     MotionMode mode{MotionMode::Off};
     Quat orientation;
-    /// The mouse's turn so far (StepMouse); a stick step clears it.
+    /// The mouse's or the turning stick's turn so far; a leaning stick's step clears it.
     float mouse_yaw{}, mouse_pitch{};
     float shake_phase{};
     float shake_amount{};

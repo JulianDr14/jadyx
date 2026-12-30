@@ -969,6 +969,16 @@ GameMotion LoadGameMotion(u64 program_id) {
             const auto value = winrt::unbox_value<int32_t>(values.Lookup(view_key));
             if (value >= 0 && value < MotionViewModeCount) motion.view = static_cast<MotionViewMode>(value);
         }
+        const winrt::hstring stick_key{GameMotionKey(L"stick", program_id)};
+        if (values.HasKey(stick_key)) {
+            const auto value = winrt::unbox_value<int32_t>(values.Lookup(stick_key));
+            if (value >= 0 && value < MotionStickModeCount) motion.stick = static_cast<MotionStickMode>(value);
+        }
+        const winrt::hstring sensitivity_key{GameMotionKey(L"sensitivity", program_id)};
+        if (values.HasKey(sensitivity_key)) {
+            const auto value = winrt::unbox_value<int32_t>(values.Lookup(sensitivity_key));
+            if (IsSensitivityStep(MotionStickSensitivitySteps, value)) motion.stick_sensitivity = static_cast<u8>(value);
+        }
     } catch (...) { /* A missing or invalid value is off. */ }
     return motion;
 }
@@ -981,6 +991,10 @@ bool SaveGameMotion(u64 program_id, const GameMotion& motion) {
                       winrt::box_value(static_cast<int32_t>(motion.mode)));
         values.Insert(winrt::hstring{GameMotionKey(L"view", program_id)},
                       winrt::box_value(static_cast<int32_t>(motion.view)));
+        values.Insert(winrt::hstring{GameMotionKey(L"stick", program_id)},
+                      winrt::box_value(static_cast<int32_t>(motion.stick)));
+        values.Insert(winrt::hstring{GameMotionKey(L"sensitivity", program_id)},
+                      winrt::box_value(static_cast<int32_t>(motion.stick_sensitivity)));
         return true;
     } catch (...) { return false; }
 }
@@ -1407,8 +1421,8 @@ void GamepadInput::Run(std::stop_token stop) {
                     if (pressed & (1U << i)) menu_actions.push_back(NAV[i]);
             }
         }
-        // The emulated gyro: the chosen stick tilts the virtual controller (or the mouse turns
-        // it) and the chosen button shakes it, instead of reaching the game, which reads its IMU.
+        // The emulated gyro: the chosen stick leans or turns the virtual controller (or the mouse
+        // turns it) and the chosen button shakes it, instead of reaching the game, which reads its IMU.
         // Frozen while the menu pauses the game.
         {
             const MotionSource source = current_options.motion_source;
@@ -1444,7 +1458,11 @@ void GamepadInput::Run(std::stop_token stop) {
                 sample = mouse_gyro ? motion.StepMouse(poll_ms / 1000.0f, mouse_turns ? static_cast<float>(dx) : 0.0f,
                                                        mouse_turns ? static_cast<float>(dy) : 0.0f,
                                                        right_stick.mouse_sensitivity, shaking)
-                                    : motion.Step(poll_ms / 1000.0f, gyro_x, gyro_y, shaking);
+                         : game_motion_now.stick == MotionStickMode::Turn
+                             ? motion.StepStickTurn(poll_ms / 1000.0f, gyro_x, gyro_y, shaking,
+                                                    game_motion_now.stick_sensitivity)
+                             : motion.Step(poll_ms / 1000.0f, gyro_x, gyro_y, shaking,
+                                           game_motion_now.stick_sensitivity);
             } else if (!motion_on) {
                 motion_rest_ms += poll_ms;
                 // A pad lying still on a table, now and then, so a game that reads it sees one.
