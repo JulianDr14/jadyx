@@ -180,8 +180,9 @@ public:
     void AddTexelBuffer(ID3D12Resource* resource, u64 offset, u32 size, DXGI_FORMAT format,
                         u32 element_size, bool with_uav);
     /// Copies of offline descriptors (texture SRVs, image UAVs). Consecutive copies are written
-    /// with one CopyDescriptors call.
-    void AddCopy(D3D12_CPU_DESCRIPTOR_HANDLE descriptor);
+    /// with one CopyDescriptors call. A view with no descriptor (handle 0) gets a null one: the
+    /// console's driver reads the source without checking it. is_uav picks the null view's kind.
+    void AddCopy(D3D12_CPU_DESCRIPTOR_HANDLE descriptor, bool is_uav = false);
 
 private:
     /// One recorded descriptor. Views are already validated: Table() only creates them.
@@ -213,6 +214,7 @@ private:
         D3D12_CPU_DESCRIPTOR_HANDLE Next();
         void CreateConstantBuffer(const Write& write);
         void CreateStorageBuffer(const Write& write);
+        void CreateNullView(bool is_uav);
         void CreateTexelBuffer(const Write& write);
         void Copy(D3D12_CPU_DESCRIPTOR_HANDLE descriptor);
         void FlushCopies();

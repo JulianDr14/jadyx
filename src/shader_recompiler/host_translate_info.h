@@ -41,6 +41,8 @@ struct HostTranslateInfo {
     /// Fragment textures indexed by a per-pixel value read their slot from a remap table
     /// (TextureRemapArray) instead of a descriptor array sized by the handle array
     bool support_texture_remap{};
+    /// True when a half unpacked from a signed bitfield extraction comes out negated
+    bool has_broken_sign_extended_half{};
 
     void ApplyDescriptorLimitPolicy() noexcept {
         if (min_ssbo_alignment == 0) {

@@ -14,7 +14,7 @@
 #include <thread>
 #include <type_traits>
 #include <vector>
-#include <queue>
+#include <deque>
 
 #include "common/polyfill_thread.h"
 #include "common/thread.h"
@@ -71,7 +71,7 @@ public:
                             break;
                         }
                         task = std::move(requests.front());
-                        requests.pop();
+                        requests.pop_front();
                     }
                     if constexpr (with_state) {
                         task(&state);
@@ -99,7 +99,17 @@ public:
     void QueueWork(Task work) {
         {
             std::unique_lock lock{queue_mutex};
-            requests.emplace(std::move(work));
+            requests.emplace_back(std::move(work));
+            ++work_scheduled;
+        }
+        condition.notify_one();
+    }
+
+    /// Runs before everything queued so far: work something already waits for.
+    void QueueWorkFront(Task work) {
+        {
+            std::unique_lock lock{queue_mutex};
+            requests.emplace_front(std::move(work));
             ++work_scheduled;
         }
         condition.notify_one();
@@ -118,7 +128,7 @@ public:
     }
 
 private:
-    std::queue<Task> requests;
+    std::deque<Task> requests;
     std::mutex queue_mutex;
     std::condition_variable_any condition;
     std::condition_variable wait_condition;

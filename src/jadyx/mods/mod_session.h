@@ -28,6 +28,7 @@
 #include "jadyx/mods/mod_analysis.h"
 #include "jadyx/mods/mod_downloads.h"
 #include "jadyx/mods/mod_installer.h"
+#include "jadyx/mods/mod_missing.h"
 #include "jadyx/mods/mod_store.h"
 
 namespace Jadyx::Mods {
@@ -38,6 +39,7 @@ struct InstalledMod {
     ModContents contents;
     Compat compat{};
     std::vector<Conflict> conflicts;
+    std::vector<std::string> missing; ///< Plugins it did not find last time and no active mod brings.
 };
 
 /// A row of the Files tab.
@@ -58,6 +60,7 @@ struct ModsSnapshot {
     std::wstring folder_name;
     std::wstring archive;     ///< The archive read last.
     std::vector<std::string> archive_volumes;
+    std::vector<std::vector<std::string>> inner; ///< The archives in it its mods come in: their volumes, extracted.
     std::vector<ModCandidate> candidates; ///< Its mods.
     ModSource origin;         ///< What its mods record as their source.
     std::string origin_name;  ///< An online mod's name: it names the mods of its archive.
@@ -69,6 +72,7 @@ struct ModsSnapshot {
     bool save{};              ///< The last install put a save in place (and `installed` is 1).
     std::uint64_t free_space{};
     std::uint64_t mods_bytes{}; ///< What the installed mods take.
+    std::vector<MissingPlugin> missing; ///< What the log of the last session with a loader tells.
     bool loaded{};
 };
 
@@ -151,6 +155,11 @@ private:
     void Reload(ModsSnapshot& state);
     void Browse(std::string folder, std::wstring name);
     void Analyze(ModsSnapshot& state) const;
+    /// The mods among an archive's files: by their folders, then by the names of the game's files.
+    LayoutPlan PlanArchive(const std::vector<ArchiveItem>& items, const std::string& archive_name);
+    /// The mods in the archives an archive with no mods brings, which are extracted to a temporary
+    /// folder and listed in `state.inner`. Sets `state.error` when none of them can be read.
+    LayoutPlan PlanInner(ModsSnapshot& state, const std::vector<ArchiveItem>& items, std::stop_token stop);
     void InstallDownload(FinishedDownload download);
     void InstallPicked(ModsSnapshot& state, const std::vector<ModCandidate>& picked, std::stop_token stop);
     /// Sends `state.error` to the error reports (mod logs) when it is one worth looking into: what
@@ -172,6 +181,7 @@ private:
     std::string game_path;
     std::string game_name;
     std::optional<std::vector<std::string>> romfs_top;
+    std::optional<std::vector<std::string>> romfs_files; ///< Read when an archive needs it.
     ModLibrary library;
     ModsSnapshot view;
     ModJob running{ModJob::None};

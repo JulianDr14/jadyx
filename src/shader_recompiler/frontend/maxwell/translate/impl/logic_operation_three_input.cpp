@@ -551,13 +551,17 @@ IR::U32 LOP3(TranslatorVisitor& v, u64 insn, const IR::U32& op_b, const IR::U32&
         BitField<47, 1, u64> cc;
     } const lop3{insn};
 
-    if (lop3.cc != 0) {
-        throw NotImplementedException("LOP3 CC");
-    }
-
     const IR::U32 op_a{v.X(lop3.src_reg)};
     const IR::U32 result{ApplyLUT(v.ir, op_a, op_b, op_c, lut)};
     v.X(lop3.dest_reg, result);
+    if (lop3.cc != 0) {
+        // The table may give an immediate or an operand as is: compare instead of asking the
+        // operation for its flags.
+        v.SetZFlag(v.ir.IEqual(result, v.ir.Imm32(0)));
+        v.SetSFlag(v.ir.ILessThan(result, v.ir.Imm32(0), true));
+        v.ResetCFlag();
+        v.ResetOFlag();
+    }
     return result;
 }
 

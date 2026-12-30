@@ -34,6 +34,7 @@ en documentación histórica ya no son carpetas de entrega vigentes.
 
 - [Operaciones Fermi2D](xbox_fermi2d.md): diagnóstico 0.3.4.9 para identificar operación, ROP, superficies y ruta antes de corregir efectos.
 
+- [Cuelgues de GPU](xbox_gpu_hangs.md): orden para investigar un `DEVICE_HUNG`, qué señales engañan y registro de los casos resueltos. Leer antes de investigar uno nuevo.
 - [Rendimiento](xbox_performance.md): perfiles, optimizaciones y prioridades pendientes.
 - [Protocolo de rendimiento y estabilidad](xbox_perf_protocol.md): reglas, gate por título y checklist antes de fusionar.
 - [Cadena de cuadros y núcleo guest](xbox_frame_chain.md): present mailbox, vsync sin esperas, presupuesto de PSO, escrituras sin locks y tabla de lectura del JIT; todo de serie, claves `=0|1|check` para diagnóstico, resultados y qué mirar en el log.

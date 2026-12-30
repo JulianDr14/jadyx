@@ -254,6 +254,16 @@ struct FileBackend final : public Backend {
         if (!enabled)
             return;
 
+        // A write or flush that fails (a full disk) logs an error of its own, which came back here
+        // and failed again until the stack ran out. The nested entry is dropped.
+        static thread_local bool writing = false;
+        if (writing)
+            return;
+        struct Guard {
+            Guard() noexcept { writing = true; }
+            ~Guard() { writing = false; }
+        } const guard;
+
         auto message = FormatLogMessage(entry);
 #ifndef __ANDROID__
         if (Settings::values.censor_username.GetValue()) {

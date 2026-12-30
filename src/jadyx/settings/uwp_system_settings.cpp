@@ -27,6 +27,7 @@ constexpr auto StatsTextSizeKey = L"system_stats_text_size";
 constexpr auto AdultModsKey = L"system_show_adult_mods";
 constexpr auto PulseSessionsKey = L"system_pulse_sessions";
 constexpr auto PlayTimeKey = L"system_track_play_time";
+constexpr auto UsbGamesKey = L"system_find_usb_games";
 constexpr auto OfflineModeKey = L"system_offline_mode";
 constexpr auto MemoryEditWarnedKey = L"system_memory_edit_warned";
 constexpr auto Clock24hKey = L"system_clock_24h";
@@ -85,6 +86,7 @@ SystemSettings LoadSystemSettings() {
         if (values.HasKey(AdultModsKey)) settings.show_adult_mods = winrt::unbox_value<bool>(values.Lookup(AdultModsKey));
         if (values.HasKey(PulseSessionsKey)) settings.pulse_sessions = winrt::unbox_value<bool>(values.Lookup(PulseSessionsKey));
         if (values.HasKey(PlayTimeKey)) settings.track_play_time = winrt::unbox_value<bool>(values.Lookup(PlayTimeKey));
+        if (values.HasKey(UsbGamesKey)) settings.find_usb_games = winrt::unbox_value<bool>(values.Lookup(UsbGamesKey));
         if (values.HasKey(OfflineModeKey)) settings.offline_mode = winrt::unbox_value<bool>(values.Lookup(OfflineModeKey));
         if (values.HasKey(MemoryEditWarnedKey)) settings.memory_edit_warned = winrt::unbox_value<bool>(values.Lookup(MemoryEditWarnedKey));
         if (values.HasKey(Clock24hKey)) settings.clock_24h = winrt::unbox_value<bool>(values.Lookup(Clock24hKey));
@@ -112,6 +114,7 @@ bool SaveSystemSettings(const SystemSettings& settings) {
         values.Insert(AdultModsKey, winrt::box_value(settings.show_adult_mods));
         values.Insert(PulseSessionsKey, winrt::box_value(settings.pulse_sessions));
         values.Insert(PlayTimeKey, winrt::box_value(settings.track_play_time));
+        values.Insert(UsbGamesKey, winrt::box_value(settings.find_usb_games));
         values.Insert(OfflineModeKey, winrt::box_value(settings.offline_mode));
         values.Insert(MemoryEditWarnedKey, winrt::box_value(settings.memory_edit_warned));
         values.Insert(Clock24hKey, winrt::box_value(settings.clock_24h));

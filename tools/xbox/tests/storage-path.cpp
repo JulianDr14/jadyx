@@ -6,7 +6,7 @@
 
 int main() {
     using namespace Jadyx;
-    for (const auto* token : {"jadyx-games-012345", "jadyx-content-012345"}) {
+    for (const auto* token : {"jadyx-games-012345", "jadyx-content-012345", "jadyx-drive-e"}) {
         for (const auto* relative : {"", "game.nsp", "Games/Title.xci", "a/b/c.nro"}) {
             const auto parsed = ParseStoragePath(MakeStoragePath(token, relative));
             assert(parsed && parsed->token == token && parsed->relative == relative);
@@ -14,6 +14,9 @@ int main() {
     }
     assert(MakeStoragePath("jadyx-games-1", "a.nsp") == "jadyx-usb:/jadyx-games-1/a.nsp");
     assert(IsGameToken("jadyx-games-1") && !IsGameToken("jadyx-content-1") && !IsGameToken("eden-games-1"));
+    assert(IsDriveToken("jadyx-drive-e") && !IsGameToken("jadyx-drive-e") && !IsDriveToken("jadyx-games-1"));
+    assert(IsDrivePath("jadyx-usb:/jadyx-drive-e/a.nsp") && !IsDrivePath("jadyx-usb:/jadyx-games-1/a.nsp") &&
+           !IsDrivePath("jadyx-drive-e/a.nsp"));
     for (const auto* relative : {"/a.nsp", "a//b", "a/", "../a", "a/../b", "./a", "a/./b",
                                  "a\\b", "E:/a", "a:stream", "a/../../b"}) {
         assert(!ValidStorageRelative(relative));

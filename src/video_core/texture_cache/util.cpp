@@ -535,7 +535,8 @@ template <u32 GOB_EXTENT>
     return num_slices;
 }
 
-void SwizzlePitchLinearImage(Tegra::MemoryManager& gpu_memory, GPUVAddr gpu_addr,
+template <typename Memory>
+void SwizzlePitchLinearImage(Memory& gpu_memory, u64 gpu_addr,
                              const ImageInfo& info, const BufferImageCopy& copy,
                              std::span<const u8> memory) {
     ASSERT(copy.image_offset.z == 0);
@@ -561,7 +562,8 @@ void SwizzlePitchLinearImage(Tegra::MemoryManager& gpu_memory, GPUVAddr gpu_addr
     }
 }
 
-void SwizzleBlockLinearImage(Tegra::MemoryManager& gpu_memory, GPUVAddr gpu_addr,
+template <typename Memory>
+void SwizzleBlockLinearImage(Memory& gpu_memory, u64 gpu_addr,
                              const ImageInfo& info, const BufferImageCopy& copy,
                              std::span<const u8> input, Common::ScratchBuffer<u8>& tmp_buffer) {
     const Extent3D size = info.size;
@@ -596,8 +598,8 @@ void SwizzleBlockLinearImage(Tegra::MemoryManager& gpu_memory, GPUVAddr gpu_addr
     for (s32 layer = 0; layer < info.resources.layers; ++layer) {
         const std::span<const u8> src = input.subspan(host_offset);
         {
-            Tegra::Memory::GpuGuestMemoryScoped<u8,
-                                                Tegra::Memory::GuestMemoryFlags::UnsafeReadWrite>
+            Core::Memory::GuestMemoryScoped<Memory, u8,
+                                            Tegra::Memory::GuestMemoryFlags::UnsafeReadWrite>
                 dst(gpu_memory, gpu_addr + guest_offset, subresource_size, &tmp_buffer);
 
             SwizzleTexture(dst, src, bytes_per_block, num_tiles.width, num_tiles.height,
@@ -612,6 +614,19 @@ void SwizzleBlockLinearImage(Tegra::MemoryManager& gpu_memory, GPUVAddr gpu_addr
         guest_offset += layer_stride;
     }
     ASSERT(host_offset - copy.buffer_offset == copy.buffer_size);
+}
+
+template <typename Memory>
+void SwizzleImageTo(Memory& target, u64 addr, const ImageInfo& info,
+                    std::span<const BufferImageCopy> copies, std::span<const u8> memory,
+                    Common::ScratchBuffer<u8>& tmp_buffer) {
+    for (const BufferImageCopy& copy : copies) {
+        if (info.type == ImageType::Linear) {
+            SwizzlePitchLinearImage(target, addr, info, copy, memory);
+        } else {
+            SwizzleBlockLinearImage(target, addr, info, copy, memory, tmp_buffer);
+        }
+    }
 }
 
 } // Anonymous namespace
@@ -1388,14 +1403,13 @@ boost::container::small_vector<SwizzleParameters, 16> FullUploadSwizzles(const I
 void SwizzleImage(Tegra::MemoryManager& gpu_memory, GPUVAddr gpu_addr, const ImageInfo& info,
                   std::span<const BufferImageCopy> copies, std::span<const u8> memory,
                   Common::ScratchBuffer<u8>& tmp_buffer) {
-    const bool is_pitch_linear = info.type == ImageType::Linear;
-    for (const BufferImageCopy& copy : copies) {
-        if (is_pitch_linear) {
-            SwizzlePitchLinearImage(gpu_memory, gpu_addr, info, copy, memory);
-        } else {
-            SwizzleBlockLinearImage(gpu_memory, gpu_addr, info, copy, memory, tmp_buffer);
-        }
-    }
+    SwizzleImageTo(gpu_memory, gpu_addr, info, copies, memory, tmp_buffer);
+}
+
+void SwizzleImage(Tegra::MaxwellDeviceMemoryManager& device_memory, DAddr device_addr,
+                  const ImageInfo& info, std::span<const BufferImageCopy> copies,
+                  std::span<const u8> memory, Common::ScratchBuffer<u8>& tmp_buffer) {
+    SwizzleImageTo(device_memory, device_addr, info, copies, memory, tmp_buffer);
 }
 
 bool IsBlockLinearSizeCompatible(const ImageInfo& lhs, const ImageInfo& rhs, u32 lhs_level,
