@@ -45,6 +45,8 @@ struct ModCandidate {
     bool other_title{};
     /// A save, not a mod: its files go to the root of the game's save, not to load/.
     bool save{};
+    /// The archive inside the archive it comes in: 1 for the first; 0 when it is in the archive itself.
+    std::size_t inner{};
 };
 
 /// What the archive was made for and this game does not have.
@@ -73,6 +75,13 @@ struct LayoutPlan {
 LayoutPlan PlanLayout(const std::vector<ArchiveItem>& items, std::string_view title_id,
                       std::string_view archive_name, const std::vector<std::string>& romfs_top = {},
                       bool has_loader = false);
+
+/// Reads an archive PlanLayout found nothing in as loose RomFS files with no folders around them:
+/// each goes over the game's file of its name. `romfs_files` are the game's RomFS paths. Names the
+/// game has more than once are told apart by the folders they come in. It is all or nothing: with
+/// one file (documents aside) whose place is not certain, there is no mod.
+LayoutPlan PlanByName(const std::vector<ArchiveItem>& items, std::string_view archive_name,
+                      const std::vector<std::string>& romfs_files);
 
 /// A folder name for `name`: no characters Windows refuses, no reserved device names, at most
 /// `max_bytes` bytes (cut on a UTF-8 boundary), and none of `taken` (case-insensitive), adding " (2)"...

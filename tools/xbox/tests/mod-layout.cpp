@@ -273,6 +273,25 @@ int main() {
         Check(!Plan({"Model/a.zip", "Model/b.bin", "UI/c.bin"}).candidates.empty(), "archives beside files");
     }
     {
+        // Loose files over the game's of the same name: all of them certain, or none.
+        const V game{"Kart/Red/kart.szs", "Kart/Blue/kart.szs", "Kart/Common/Parts.bin", "Audio/song.bars"};
+        const auto by_name = [&](std::vector<std::string> paths) {
+            std::vector<ArchiveItem> items;
+            for (auto& path : paths) items.push_back({std::move(path), 10});
+            return PlanByName(items, "Pack.zip", game).candidates;
+        };
+        auto found = by_name({"Mod/parts.bin", "Mod/readme.txt", "Mod/music/song.bars"});
+        Check(found.size() == 1 && found[0].name == "Pack" && found[0].bytes == 20 && found[0].parts == RomFs &&
+                  Targets(found[0]) == V{"romfs/Audio/song.bars", "romfs/Kart/Common/Parts.bin"},
+              "by name");
+        Check(by_name({"kart.szs"}).empty() && by_name({"Green/kart.szs"}).empty(), "two places");
+        found = by_name({"Mod/blue/kart.szs"});
+        Check(found.size() == 1 && Targets(found[0]) == V{"romfs/Kart/Blue/kart.szs"}, "told apart by folder");
+        Check(by_name({"song.bars", "other.bin"}).empty() && by_name({"readme.txt"}).empty(), "one unknown file");
+        found = by_name({"Loud/song.bars", "Quiet/song.bars"});
+        Check(found.size() == 2 && found[0].name == "Loud" && found[1].name == "Quiet", "variants by name");
+    }
+    {
         Check(SafeRelativePath("a/b.txt"), "safe");
         Check(!SafeRelativePath("a//b") && !SafeRelativePath("./a") && !SafeRelativePath("a\\b") &&
                   !SafeRelativePath(""),

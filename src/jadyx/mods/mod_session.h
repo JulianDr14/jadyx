@@ -60,6 +60,7 @@ struct ModsSnapshot {
     std::wstring folder_name;
     std::wstring archive;     ///< The archive read last.
     std::vector<std::string> archive_volumes;
+    std::vector<std::vector<std::string>> inner; ///< The archives in it its mods come in: their volumes, extracted.
     std::vector<ModCandidate> candidates; ///< Its mods.
     ModSource origin;         ///< What its mods record as their source.
     std::string origin_name;  ///< An online mod's name: it names the mods of its archive.
@@ -154,6 +155,11 @@ private:
     void Reload(ModsSnapshot& state);
     void Browse(std::string folder, std::wstring name);
     void Analyze(ModsSnapshot& state) const;
+    /// The mods among an archive's files: by their folders, then by the names of the game's files.
+    LayoutPlan PlanArchive(const std::vector<ArchiveItem>& items, const std::string& archive_name);
+    /// The mods in the archives an archive with no mods brings, which are extracted to a temporary
+    /// folder and listed in `state.inner`. Sets `state.error` when none of them can be read.
+    LayoutPlan PlanInner(ModsSnapshot& state, const std::vector<ArchiveItem>& items, std::stop_token stop);
     void InstallDownload(FinishedDownload download);
     void InstallPicked(ModsSnapshot& state, const std::vector<ModCandidate>& picked, std::stop_token stop);
     /// Sends `state.error` to the error reports (mod logs) when it is one worth looking into: what
@@ -175,6 +181,7 @@ private:
     std::string game_path;
     std::string game_name;
     std::optional<std::vector<std::string>> romfs_top;
+    std::optional<std::vector<std::string>> romfs_files; ///< Read when an archive needs it.
     ModLibrary library;
     ModsSnapshot view;
     ModJob running{ModJob::None};

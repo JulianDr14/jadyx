@@ -5,6 +5,7 @@
 #include <algorithm>
 #include <array>
 #include <cstdio>
+#include <iterator>
 #include <map>
 #include <optional>
 #include <set>
@@ -640,6 +641,65 @@ LayoutPlan PlanLayout(const std::vector<ArchiveItem>& items, std::string_view ti
                       [](const LayoutFile& a, const LayoutFile& b) { return a.to < b.to; });
             result.candidates.push_back(std::move(candidate));
         }
+    }
+    return result;
+}
+
+LayoutPlan PlanByName(const std::vector<ArchiveItem>& items, std::string_view archive_name,
+                      const std::vector<std::string>& romfs_files) {
+    // Only the names the archive has are looked up: a game can have hundreds of thousands of files.
+    std::map<std::string, std::vector<const std::string*>> places;
+    for (const auto& item : items) {
+        const auto name = Steps(item.path).back();
+        if (SafeRelativePath(item.path) && !IsDocument(name) && !name.starts_with('.')) places[Lowered(name)];
+    }
+    if (places.empty()) return {};
+    for (const auto& file : romfs_files) {
+        const auto it = places.find(Lowered(std::string_view{file}.substr(file.rfind('/') + 1)));
+        if (it != places.end()) it->second.push_back(&file);
+    }
+
+    std::map<std::string, ModCandidate> by_root;
+    for (const auto& item : items) {
+        const auto steps = Steps(item.path);
+        const auto name = steps.back();
+        if (IsDocument(name) || name.starts_with('.')) continue;
+        if (!SafeRelativePath(item.path)) return {};
+        auto found = places[Lowered(name)];
+        // The folder it comes in, then the one around it, until one place is left.
+        for (std::size_t up = 1; found.size() > 1 && up < steps.size(); ++up) {
+            const auto folder = steps[steps.size() - 1 - up];
+            std::erase_if(found, [&](const std::string* file) {
+                const auto there = Steps(*file);
+                return there.size() <= up || !SameName(there[there.size() - 1 - up], folder);
+            });
+        }
+        if (found.size() != 1) return {};
+        auto& candidate = by_root[Join(steps, 0, steps.size() - 1)];
+        candidate.files.push_back({item.path, "romfs/" + *found.front(), item.size});
+    }
+
+    // Folders with the same files are variants, one mod each; with none in common they are one mod.
+    std::set<std::string> targets;
+    bool variants = false;
+    for (const auto& [_, candidate] : by_root)
+        for (const auto& file : candidate.files) variants |= !targets.insert(Lowered(file.to)).second;
+    if (!variants && by_root.size() > 1) {
+        ModCandidate whole;
+        for (auto& [_, candidate] : by_root)
+            std::move(candidate.files.begin(), candidate.files.end(), std::back_inserter(whole.files));
+        by_root.clear();
+        by_root.emplace(std::string{}, std::move(whole));
+    }
+    LayoutPlan result;
+    for (auto& [root, candidate] : by_root) {
+        candidate.root = root;
+        candidate.name = CandidateName(root, archive_name);
+        candidate.parts = RomFs;
+        for (const auto& file : candidate.files) candidate.bytes += file.size;
+        std::sort(candidate.files.begin(), candidate.files.end(),
+                  [](const LayoutFile& a, const LayoutFile& b) { return a.to < b.to; });
+        result.candidates.push_back(std::move(candidate));
     }
     return result;
 }
