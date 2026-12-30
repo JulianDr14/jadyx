@@ -28,6 +28,7 @@
 #include "jadyx/mods/mod_analysis.h"
 #include "jadyx/mods/mod_downloads.h"
 #include "jadyx/mods/mod_installer.h"
+#include "jadyx/mods/mod_missing.h"
 #include "jadyx/mods/mod_store.h"
 
 namespace Jadyx::Mods {
@@ -38,6 +39,7 @@ struct InstalledMod {
     ModContents contents;
     Compat compat{};
     std::vector<Conflict> conflicts;
+    std::vector<std::string> missing; ///< Plugins it did not find last time and no active mod brings.
 };
 
 /// A row of the Files tab.
@@ -69,6 +71,7 @@ struct ModsSnapshot {
     bool save{};              ///< The last install put a save in place (and `installed` is 1).
     std::uint64_t free_space{};
     std::uint64_t mods_bytes{}; ///< What the installed mods take.
+    std::vector<MissingPlugin> missing; ///< What the log of the last session with a loader tells.
     bool loaded{};
 };
 

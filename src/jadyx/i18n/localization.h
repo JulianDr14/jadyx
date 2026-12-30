@@ -488,6 +488,8 @@ enum class Text : std::uint16_t {
     ModsPartCheats,
     ModsOff,
     ModsOtherVersion,
+    ModsMissingPlugins,
+    ModsMissingPluginsList,
     ModsForThisVersion,
     ModsWins,
     ModsLoses,

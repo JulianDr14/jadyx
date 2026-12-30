@@ -538,6 +538,8 @@ const Catalog SpanishCatalog = MakeCatalog({
     {Text::ModsPartCheats, L"Cheats"},
     {Text::ModsOff, L"Desactivado"},
     {Text::ModsOtherVersion, L"Sus parches son para otra versión del juego: no se aplicarán"},
+    {Text::ModsMissingPlugins, L"Faltan plugins"},
+    {Text::ModsMissingPluginsList, L"Faltan plugins que el mod necesita: {0}"},
     {Text::ModsForThisVersion, L"Hecho para tu versión del juego"},
     {Text::ModsWins, L"Gana a «{0}» en {1} archivos"},
     {Text::ModsLoses, L"«{0}» le gana {1} archivos: súbelo para que gane él"},

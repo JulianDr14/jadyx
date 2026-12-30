@@ -251,6 +251,7 @@ void DrawInstalled(UiPainter& paint, const ModsView& view, float x, float y) {
         std::wstring flag;
         unsigned flag_color = Palette::Warning;
         if (on && mod.compat == Compat::OtherVersion) flag = Tr(Text::ModsOtherVersion);
+        else if (on && !mod.missing.empty()) flag = Tr(Text::ModsMissingPlugins);
         else if (on && !mod.conflicts.empty())
             flag = I18n::Plural(Text::ModsConflictsOne, Text::ModsConflictsOther, mod.conflicts.size());
         else if (view.session.HasUpdate(i)) {
@@ -282,6 +283,11 @@ void DrawInstalledDetail(UiPainter& paint, const ModsView& view, float x, float 
     unsigned color = Palette::TextHint;
     if (mod.record.enabled && mod.compat == Compat::OtherVersion) {
         line = Tr(Text::ModsOtherVersion);
+        color = Palette::Warning;
+    } else if (mod.record.enabled && !mod.missing.empty()) {
+        std::string names;
+        for (const auto& plugin : mod.missing) names += (names.empty() ? "" : ", ") + plugin;
+        line = I18n::Format(Text::ModsMissingPluginsList, {Utf8ToUtf16(names)});
         color = Palette::Warning;
     } else if (mod.record.enabled && !mod.conflicts.empty()) {
         // The heaviest conflict first; one line is room for two.

@@ -538,6 +538,8 @@ const Catalog FrenchCatalog = MakeCatalog({
     {Text::ModsPartCheats, L"Codes de triche"},
     {Text::ModsOff, L"Désactivé"},
     {Text::ModsOtherVersion, L"Ses patchs sont pour une autre version du jeu : ils ne s'appliqueront pas"},
+    {Text::ModsMissingPlugins, L"Plugins manquants"},
+    {Text::ModsMissingPluginsList, L"Il manque des plugins dont le mod a besoin : {0}"},
     {Text::ModsForThisVersion, L"Fait pour votre version du jeu"},
     {Text::ModsWins, L"L'emporte sur « {0} » pour {1} fichiers"},
     {Text::ModsLoses, L"« {0} » l'emporte sur lui pour {1} fichiers : montez-le pour qu'il gagne"},

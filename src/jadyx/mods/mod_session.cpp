@@ -20,6 +20,7 @@
 #include "jadyx/mods/mod_settings.h"
 #include "jadyx/mods/mod_web.h"
 #include "jadyx/network/error_report.h"
+#include "jadyx/storage/atomic_file.h"
 #include "jadyx/storage/storage_path.h"
 #include "jadyx/storage/utf8.h"
 #include "jadyx/storage/uwp_rom_storage.h"
@@ -372,7 +373,11 @@ void ModSession::Reload(ModsSnapshot& state) {
     const auto records = library.Load(Now());
     state.mods.clear();
     for (const auto& record : records)
-        state.mods.push_back({record, InspectFolder(library.FolderPath(record.folder)), {}, {}});
+        state.mods.push_back({record, InspectFolder(library.FolderPath(record.folder)), {}, {}, {}});
+    state.missing.clear();
+    if (title_id == ArcropolisTitle)
+        if (const auto log = ReadWholeFile(Common::FS::GetEdenPath(Common::FS::EdenPath::LogDir) / "jadyx_mods.txt"))
+            state.missing = FindMissingPlugins(*log);
     Analyze(state);
     state.free_space = library.FreeSpace();
     state.mods_bytes = 0;
@@ -391,6 +396,19 @@ void ModSession::Analyze(ModsSnapshot& state) const {
     for (std::size_t i = 0; i < state.mods.size(); ++i) {
         state.mods[i].compat = CheckCompat(state.mods[i].contents, build_id);
         state.mods[i].conflicts = std::move(conflicts[i]);
+        state.mods[i].missing.clear();
+    }
+    const auto has = [](const ModContents& mod, const std::string& file) {
+        return std::find(mod.files.begin(), mod.files.end(), file) != mod.files.end();
+    };
+    for (const auto& entry : state.missing) {
+        const bool there = std::any_of(state.mods.begin(), state.mods.end(), [&](const InstalledMod& other) {
+            return other.record.enabled && has(other.contents, "romfs/skyline/plugins/" + entry.plugin);
+        });
+        if (there) continue;
+        const auto code = "sdmc/ultimate/mods/" + entry.mod + "/plugin.nro";
+        for (auto& installed : state.mods)
+            if (has(installed.contents, code)) installed.missing.push_back(entry.plugin);
     }
 }
 

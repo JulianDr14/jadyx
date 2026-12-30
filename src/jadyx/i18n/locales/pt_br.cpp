@@ -538,6 +538,8 @@ const Catalog PortugueseBrazilCatalog = MakeCatalog({
     {Text::ModsPartCheats, L"Trapaças"},
     {Text::ModsOff, L"Desativado"},
     {Text::ModsOtherVersion, L"Os patches dele são para outra versão do jogo: não serão aplicados"},
+    {Text::ModsMissingPlugins, L"Faltam plugins"},
+    {Text::ModsMissingPluginsList, L"Faltam plugins de que o mod precisa: {0}"},
     {Text::ModsForThisVersion, L"Feito para a sua versão do jogo"},
     {Text::ModsWins, L"Prevalece sobre \x201C{0}\x201D em {1} arquivos"},
     {Text::ModsLoses, L"\x201C{0}\x201D prevalece em {1} arquivos: suba este para que ele prevaleça"},
