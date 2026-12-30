@@ -239,6 +239,59 @@ int main() {
         Check(arc({"readme.txt", "shots/a.png"}).empty(), "not a mod");
     }
     {
+        // Saves known by a numbered .bin, and backups of a save manager, whatever their files are.
+        auto found = Plan({"My save/File1.bin", "My save/Common.bin"}).candidates;
+        Check(found.size() == 1 && found[0].save && Targets(found[0]) == V{"Common.bin", "File1.bin"}, "numbered bin");
+        found = Plan({"Game/B/GameData.bin", "Game/B/edizon_save_metadata.json"}).candidates;
+        Check(found.size() == 1 && found[0].save && found[0].name == "B" && Targets(found[0]) == V{"GameData.bin"},
+              "save manager backup");
+    }
+    {
+        // A plugin alone goes with the plugins when something runs it; a homebrew program never does.
+        const auto lone = [](std::vector<std::string> paths, bool loader) {
+            std::vector<ArchiveItem> items;
+            for (auto& path : paths) items.push_back({std::move(path), 10});
+            return PlanLayout(items, Game, "Pack.zip", {"model"}, loader);
+        };
+        const auto plan = lone({"Codes v2/libcodes.nro", "Codes v2/readme.txt"}, true);
+        Check(plan.candidates.size() == 1 && plan.candidates[0].parts == Plugin && !plan.candidates[0].save &&
+                  Targets(plan.candidates[0]) == V{"romfs/skyline/plugins/libcodes.nro"},
+              "lone plugin");
+        const auto refused = lone({"Codes v2/libcodes.nro"}, false);
+        Check(refused.candidates.empty() && refused.need == ModNeed::Skyline, "lone plugin without a loader");
+        const auto homebrew = lone({"switch/app.nro"}, true);
+        Check(homebrew.candidates.empty() && homebrew.need == ModNeed::None, "homebrew");
+    }
+    {
+        // Why there is nothing to install.
+        Check(Plan({"readme.txt", "shots/a.png"}).need == ModNeed::Documents, "documents");
+        Check(Plan({"Content/WindowsNoEditor/a_P.pak"}).need == ModNeed::PcVersion &&
+                  Plan({"x/mod.dll", "x/a.dat"}).candidates.empty(),
+              "PC version");
+        const auto nested = Plan({"30.rar", "60.rar", "readme.txt"});
+        Check(nested.candidates.empty() && nested.need == ModNeed::None, "archives are no romfs");
+        Check(!Plan({"Model/a.zip", "Model/b.bin", "UI/c.bin"}).candidates.empty(), "archives beside files");
+    }
+    {
+        // Loose files over the game's of the same name: all of them certain, or none.
+        const V game{"Kart/Red/kart.szs", "Kart/Blue/kart.szs", "Kart/Common/Parts.bin", "Audio/song.bars"};
+        const auto by_name = [&](std::vector<std::string> paths) {
+            std::vector<ArchiveItem> items;
+            for (auto& path : paths) items.push_back({std::move(path), 10});
+            return PlanByName(items, "Pack.zip", game).candidates;
+        };
+        auto found = by_name({"Mod/parts.bin", "Mod/readme.txt", "Mod/music/song.bars"});
+        Check(found.size() == 1 && found[0].name == "Pack" && found[0].bytes == 20 && found[0].parts == RomFs &&
+                  Targets(found[0]) == V{"romfs/Audio/song.bars", "romfs/Kart/Common/Parts.bin"},
+              "by name");
+        Check(by_name({"kart.szs"}).empty() && by_name({"Green/kart.szs"}).empty(), "two places");
+        found = by_name({"Mod/blue/kart.szs"});
+        Check(found.size() == 1 && Targets(found[0]) == V{"romfs/Kart/Blue/kart.szs"}, "told apart by folder");
+        Check(by_name({"song.bars", "other.bin"}).empty() && by_name({"readme.txt"}).empty(), "one unknown file");
+        found = by_name({"Loud/song.bars", "Quiet/song.bars"});
+        Check(found.size() == 2 && found[0].name == "Loud" && found[1].name == "Quiet", "variants by name");
+    }
+    {
         Check(SafeRelativePath("a/b.txt"), "safe");
         Check(!SafeRelativePath("a//b") && !SafeRelativePath("./a") && !SafeRelativePath("a\\b") &&
                   !SafeRelativePath(""),

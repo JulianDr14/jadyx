@@ -29,6 +29,7 @@ try {
     $modsPaths = 'src\common\fs\path_util.cpp'
     $modsTests = @(
         @{ Name = 'mod-layout'; Files = "$mods\mod_layout.cpp"; Link = '' },
+        @{ Name = 'mod-missing'; Files = ''; Link = '' },
         @{ Name = 'mod-manifest'; Files = "$mods\mod_manifest.cpp"; Link = '' },
         @{ Name = 'mod-analysis'; Files = "$mods\mod_inspect.cpp $modsPaths"; Link = $modsCommon },
         @{ Name = 'mod-installer'; Files = "$mods\mod_installer.cpp $mods\mod_archive.cpp $mods\mod_layout.cpp $mods\mod_manifest.cpp $modsPaths"; Link = "$modsArchiveLibs $modsCommon" },

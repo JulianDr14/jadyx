@@ -38,6 +38,8 @@ enum class ModError : std::uint8_t {
     Checksum,   ///< A download is not the file the site describes.
     NeedsSkyline,    ///< Only plugins, and the game has no plugin loader to run them.
     NeedsArcropolis, ///< Made for ARCropolis, which does not run in this game.
+    Documents,  ///< Only readmes, pictures or links in it.
+    PcVersion,  ///< Made for PC.
     NoSave,     ///< A save for a game never played: there is no save of it to put it in.
 };
 

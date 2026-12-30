@@ -225,6 +225,7 @@ add_executable(jadyx WIN32
     mods/mod_layout.h
     mods/mod_log.cpp
     mods/mod_log.h
+    mods/mod_missing.h
     mods/mod_manifest.cpp
     mods/mod_manifest.h
     mods/mod_model.h
