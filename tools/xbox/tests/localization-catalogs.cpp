@@ -7,6 +7,7 @@
 #include <string>
 #include <vector>
 #include "jadyx/i18n/localization.h"
+#include "jadyx/ui/text_direction.h"
 
 int main() {
     using namespace Jadyx::I18n;
@@ -65,6 +66,19 @@ int main() {
     check(Tr(Text::Play) == L"Jouer");
     check(Plural(Text::GamesCountOne, Text::GamesCountOther, 0) == L"0 jeu");
     check(Plural(Text::GamesCountOne, Text::GamesCountOther, 2) == L"2 jeux");
+    // Arabic: a form for 1 and 2, then by the last two digits.
+    check(negotiate({L"ar-SA", L"en-US"}) == L"ar");
+    SetUiLanguage(*FindUiLanguage(L"ar"));
+    const auto mods = [](std::uint64_t n) { return Plural(Text::ModsModsOne, Text::ModsModsOther, n); };
+    check(mods(0) == L"0 تعديل");
+    check(mods(1) == L"1 تعديل");
+    check(mods(2) == L"تعديلان");
+    check(mods(3) == L"3 تعديلات" && mods(10) == L"10 تعديلات" && mods(103) == L"103 تعديلات");
+    check(mods(11) == L"11 تعديلًا" && mods(99) == L"99 تعديلًا");
+    check(mods(100) == L"100 تعديل" && mods(102) == L"102 تعديل");
+    // Its texts run right to left; the rest do not.
+    check(Jadyx::ReadsRightToLeft(Tr(Text::Play)) && Jadyx::ReadsRightToLeft(L"Minecraft · لعب"));
+    check(!Jadyx::ReadsRightToLeft(L"Pokémon · 日本語") && !Jadyx::ReadsRightToLeft(L""));
 
     // A language with a "few" form uses its extra text, and Other where it has none.
     static constexpr PluralEntry few[]{{Text::GamesCountOther, PluralForm::Few, L"{0} gry"}};

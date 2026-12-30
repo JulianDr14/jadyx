@@ -161,7 +161,8 @@ public:
     }
 
 protected:
-    IDWriteTextFormat* Format(float size, bool bold, bool wrap, bool center, bool trailing);
+    IDWriteTextFormat* Format(float size, bool bold, bool wrap, bool center, bool trailing,
+                              bool rtl = false);
     IDWriteTextLayout* TypeLayout(std::wstring_view text, TypeRole role, float width, TextAlign align,
                               unsigned lines);
 

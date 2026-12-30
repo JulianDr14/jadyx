@@ -764,7 +764,7 @@ private:
         }
     }
     static std::wstring TitlesCount(std::size_t count) {
-        return I18n::Format(count == 1 ? T::TitlesCountOne : T::TitlesCountOther, {std::to_wstring(count)});
+        return I18n::Plural(T::TitlesCountOne, T::TitlesCountOther, count);
     }
     /// A tile: an entry, in the rail or in the collection.
     struct TileKey {
