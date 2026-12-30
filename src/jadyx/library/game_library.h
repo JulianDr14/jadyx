@@ -35,6 +35,8 @@ struct LibraryEntry {
     std::int64_t last_played{};   ///< Unix seconds of the last launch; 0 = never played.
     std::int64_t added{};         ///< Unix seconds the file arrived (its creation); 0 = unknown.
     bool pinned{};                ///< Pinned by the player (favorites.h).
+    std::uint64_t stamp{};        ///< LibraryCache::Stamp of a file found on a USB drive; 0 = unknown.
+    bool add_on{};                ///< Found on a USB drive and holds only an update or DLC: not a game.
 };
 /// The extensions the library lists, lower case with the dot: packages (also compressed),
 /// homebrew, and a loose program NCA.

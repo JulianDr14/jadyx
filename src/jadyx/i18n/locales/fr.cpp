@@ -765,6 +765,8 @@ const Catalog FrenchCatalog = MakeCatalog({
     {Text::UpscalingFsrSoft, L"FSR 1 · doux"},
     {Text::PlayTimeTracking, L"Temps de jeu"},
     {Text::PlayTimeTrackingHint, L"Compte le temps passé sur chaque jeu et place les plus joués en premier"},
+    {Text::UsbGames, L"Chercher les jeux sur les disques USB"},
+    {Text::UsbGamesHint, L"Affiche les jeux de tout disque USB connecté, sans ajouter de dossier"},
     {Text::PlayTimeUnderMinute, L"Moins d'une minute"},
     {Text::PlayTimeMinutes, L"{0} min"},
     {Text::PlayTimeHours, L"{0} h"},

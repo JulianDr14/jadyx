@@ -4,6 +4,7 @@
 
 #include "core/core.h"
 #include "core/hle/service/filesystem/filesystem.h"
+#include "jadyx/app/boot_diag.h"
 #include "jadyx/app/link_launch.h"
 #include "jadyx/library/save_backup.h"
 
@@ -148,7 +149,9 @@ void LibrarySession::StartScan(StorageFolder added) {
     names_cursor = fill_cursor = 0;
     metadata_worker.request_stop();
     canvas->InvalidateCovers();
-    std::packaged_task<LibraryScan(std::stop_token)> task{[&, added](std::stop_token stop) {
+    usb_games = system_page.settings.find_usb_games;
+    std::packaged_task<LibraryScan(std::stop_token)> task{[&, added, find_on_drives = usb_games,
+        language = static_cast<std::uint32_t>(title_language)](std::stop_token stop) {
         winrt::init_apartment(winrt::apartment_type::multi_threaded);
         struct Uninitialize { ~Uninitialize() { winrt::uninit_apartment(); } } guard;
         seed();
@@ -195,12 +198,18 @@ void LibrarySession::StartScan(StorageFolder added) {
         try {
             // A folder that already holds save copies (added again after a reinstall) keeps them.
             if (added) SaveBackup::AdoptIfItHasSaves(RememberGameFolder(added));
-            auto external = ScanExternalGameFolders(stop);
+            auto external = ScanExternalGameFolders(stop, find_on_drives);
             if (!external.error.empty()) {
                 if (!result.error.empty()) result.error += " | ";
                 result.error += external.error;
             }
             result.limited |= external.limited;
+            // Updates and DLC on a drive that an earlier scan already told apart: never shown again.
+            std::erase_if(external.entries, [&](const auto& entry) {
+                if (!IsDrivePath(entry.launch_path)) return false;
+                const auto record = cache.Load(entry.launch_path, entry.stamp, language, false);
+                return record && record->add_on;
+            });
             result.entries.insert(result.entries.end(),
                 std::make_move_iterator(external.entries.begin()), std::make_move_iterator(external.entries.end()));
         } catch (const winrt::hresult_error& e) {
@@ -384,6 +393,7 @@ void LibrarySession::MergeMetadata() {
                         found->build_id = entry.build_id;
                     }
                     found->title_loaded |= entry.title_loaded;
+                    found->add_on |= entry.add_on;
                     // The player may have paged on meanwhile: keep icons only inside the window.
                     if (batch.icons && covers.shown[index])
                         found->icon = std::move(entry.icon);
@@ -392,6 +402,23 @@ void LibrarySession::MergeMetadata() {
             }
         } catch (const std::exception&) { notice = Tr(T::MetadataFailed); }
     }
+}
+
+// Takes the updates and DLC the search of the USB drives found out of the list, once their
+// metadata told them apart. The focus stays on its game, or goes to the next one.
+void LibrarySession::DropAddOns() {
+    const auto add_on = [](const auto& entry) { return entry.add_on; };
+    if (std::none_of(scan.entries.begin(), scan.entries.end(), add_on)) return;
+    std::string kept;
+    for (size_t i = selected; i < scan.entries.size() && kept.empty(); ++i)
+        if (!add_on(scan.entries[i])) kept = scan.entries[i].launch_path;
+    for (size_t i = std::min(selected, scan.entries.size()); i-- > 0 && kept.empty();)
+        if (!add_on(scan.entries[i])) kept = scan.entries[i].launch_path;
+    const bool in_rail = rail;
+    const auto removed = std::erase_if(scan.entries, add_on);
+    WriteDiag("library: " + std::to_string(removed) + " updates or DLC on USB drives left out");
+    RefreshPlay(kept);
+    rail = rail && in_rail;
 }
 
 void LibrarySession::ScheduleMetadata() {
@@ -431,9 +458,10 @@ void LibrarySession::ScheduleMetadata() {
             const auto take = [&](size_t& cursor, size_t batch) {
                 while (cursor < scan.entries.size() && requested.size() < batch) {
                     const auto& entry = scan.entries[cursor++];
-                    if (!entry.title_loaded)
-                        requested.push_back({entry.relative_path, entry.name, {}, {}, false, false,
-                                             entry.launch_path, entry.source_name});
+                    if (entry.title_loaded) continue;
+                    requested.push_back({entry.relative_path, entry.name, {}, {}, false, false,
+                                         entry.launch_path, entry.source_name});
+                    requested.back().stamp = entry.stamp;
                 }
             };
             if (names_cursor < scan.entries.size()) {
