@@ -47,6 +47,10 @@ enum class MotionStickMode : std::uint8_t {
 };
 inline constexpr std::uint8_t MotionStickModeCount = 2;
 
+/// How much the stick moves it, per game, in percent: a steering wheel that turns little can still
+/// lean it all the way.
+inline constexpr std::uint8_t MotionStickSensitivitySteps[] = {25, 50, 75, 100, 125, 150, 200, 250};
+
 /// The button that shakes it, by the Xbox pad's names; the game no longer sees it either.
 enum class MotionShakeButton : std::uint8_t {
     StickClick, ///< Pressing the gyro stick itself (the right one when the mouse moves it).
@@ -154,9 +158,17 @@ public:
         shake_amount = 0.0f;
     }
 
-    /// Advances `dt` seconds. `shaking` is the shake button; Off ignores the stick and it.
-    MotionSample Step(float dt, float stick_x, float stick_y, bool shaking) {
+    /// Advances `dt` seconds. `shaking` is the shake button; Off ignores the stick and it. Above
+    /// 100 % the stick leans it all the way before its edge, below it never does.
+    MotionSample Step(float dt, float stick_x, float stick_y, bool shaking,
+                      float sensitivity_percent = 100.0f) {
         dt = std::clamp(dt, 0.0005f, 0.1f);
+        if (sensitivity_percent != 100.0f) {
+            const float scale = sensitivity_percent / 100.0f;
+            const float reach = std::max(std::hypot(stick_x, stick_y) * scale, 1.0f);
+            stick_x *= scale / reach;
+            stick_y *= scale / reach;
+        }
         const Quat before = orientation;
         mouse_yaw = mouse_pitch = 0.0f;
         if (mode == MotionMode::On) {
@@ -182,9 +194,11 @@ public:
 
     /// Advances `dt` seconds with a stick that turns it (MotionStickMode::Turn), as the mouse does:
     /// right turns it right and up lifts its front edge, slowly near the middle for a fine aim.
-    MotionSample StepStickTurn(float dt, float stick_x, float stick_y, bool shaking) {
+    MotionSample StepStickTurn(float dt, float stick_x, float stick_y, bool shaking,
+                               float sensitivity_percent = 100.0f) {
         dt = std::clamp(dt, 0.0005f, 0.1f);
-        const float speed = std::min(std::hypot(stick_x, stick_y), 1.0f) * StickTurnRadians * dt;
+        const float speed = std::min(std::hypot(stick_x, stick_y), 1.0f) * StickTurnRadians *
+                            (sensitivity_percent / 100.0f) * dt;
         return Turn(dt, stick_x * speed, stick_y * speed, shaking);
     }
 

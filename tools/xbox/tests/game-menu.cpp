@@ -253,7 +253,7 @@ int main() {
         // The emulated gyro is the game's own, yes or no; its source and shake button are
         // Settings'; the on-screen controller always, while moving or not at all.
         open(GameMenu::GyroPage);
-        check(game.PageTitle() == L"Giroscopio" && game.Rows().size() == 5);
+        check(game.PageTitle() == L"Giroscopio" && game.Rows().size() == 6);
         check(row(GameMenu::Motion).value == L"No" && !row(GameMenu::Motion).detail.empty());
         check(game.Apply(MenuAction::Right) == GameMenuResult::MotionChanged &&
               game.Settings().motion == MotionMode::On);
@@ -269,6 +269,13 @@ int main() {
         check(row(GameMenu::GyroStick).value == L"Lo inclina");
         check(game.Apply(MenuAction::Right) == GameMenuResult::MotionChanged &&
               game.Settings().motion_stick == MotionStickMode::Turn && row(GameMenu::GyroStick).value == L"Lo gira");
+        // And how much of it: 125 % one step up, and back.
+        check(row(GameMenu::GyroSensitivity).value == L"100%");
+        const auto turn_hint = row(GameMenu::GyroSensitivity).detail;
+        check(game.Apply(MenuAction::Right) == GameMenuResult::MotionChanged &&
+              game.Settings().motion_stick_sensitivity == 125 && row(GameMenu::GyroSensitivity).value == L"125%");
+        check(game.Apply(MenuAction::Left) == GameMenuResult::MotionChanged &&
+              game.Settings().motion_stick_sensitivity == 100 && !turn_hint.empty());
         check(row(GameMenu::GyroShake).value == L"Pulsar el stick del giroscopio");
         check(game.Apply(MenuAction::Right) == GameMenuResult::GyroControlsChanged &&
               game.Settings().motion_shake == MotionShakeButton::LB && row(GameMenu::GyroShake).value == L"LB");
@@ -334,7 +341,7 @@ int main() {
         open(GameMenu::GyroPage);
         check(row(GameMenu::GyroSource).value == L"Servidor DSU");
         check(game.Apply(MenuAction::Right) == GameMenuResult::MouseUseChanged &&
-              game.Settings().motion_source == MotionSource::RightStick && game.Rows().size() == 5);
+              game.Settings().motion_source == MotionSource::RightStick && game.Rows().size() == 6);
         check(row(GameMenu::MotionView).value == L"Siempre");
         check(game.Apply(MenuAction::Right) == GameMenuResult::MotionChanged &&
               game.Settings().motion_view == MotionViewMode::Moving);

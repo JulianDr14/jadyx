@@ -1122,6 +1122,8 @@ enum class Text : std::uint16_t {
     GyroStickTurn,
     GyroStickLeanHint,
     GyroStickTurnHint,
+    GyroSensitivityLeanHint,
+    GyroSensitivityTurnHint,
     GyroShakeRow,
     GyroShakeStickClick,
     GyroShakeHint,

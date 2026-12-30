@@ -1096,6 +1096,8 @@ const Catalog PortugueseBrazilCatalog = MakeCatalog({
     {Text::GyroStickTurn, L"Gira"},
     {Text::GyroStickLeanHint, L"Ele se inclina tanto quanto você empurra o analógico e volta a ficar plano ao soltar"},
     {Text::GyroStickTurnHint, L"Para jogos com cursor: segure o analógico para movê-lo; ao soltar, ele fica ali"},
+    {Text::GyroSensitivityLeanHint, L"Mais alta: com menos curso do analógico ou do volante ele se inclina por completo. Mais baixa: ele se inclina menos"},
+    {Text::GyroSensitivityTurnHint, L"A velocidade com que o analógico o gira"},
     {Text::GyroShakeRow, L"Botão de sacudir"},
     {Text::GyroShakeStickClick, L"Pressionar o analógico do giroscópio"},
     {Text::GyroShakeHint, L"Com o giroscópio ligado, segurá-lo sacode o controle; o jogo não o vê"},

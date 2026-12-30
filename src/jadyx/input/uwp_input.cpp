@@ -974,6 +974,11 @@ GameMotion LoadGameMotion(u64 program_id) {
             const auto value = winrt::unbox_value<int32_t>(values.Lookup(stick_key));
             if (value >= 0 && value < MotionStickModeCount) motion.stick = static_cast<MotionStickMode>(value);
         }
+        const winrt::hstring sensitivity_key{GameMotionKey(L"sensitivity", program_id)};
+        if (values.HasKey(sensitivity_key)) {
+            const auto value = winrt::unbox_value<int32_t>(values.Lookup(sensitivity_key));
+            if (IsSensitivityStep(MotionStickSensitivitySteps, value)) motion.stick_sensitivity = static_cast<u8>(value);
+        }
     } catch (...) { /* A missing or invalid value is off. */ }
     return motion;
 }
@@ -988,6 +993,8 @@ bool SaveGameMotion(u64 program_id, const GameMotion& motion) {
                       winrt::box_value(static_cast<int32_t>(motion.view)));
         values.Insert(winrt::hstring{GameMotionKey(L"stick", program_id)},
                       winrt::box_value(static_cast<int32_t>(motion.stick)));
+        values.Insert(winrt::hstring{GameMotionKey(L"sensitivity", program_id)},
+                      winrt::box_value(static_cast<int32_t>(motion.stick_sensitivity)));
         return true;
     } catch (...) { return false; }
 }
@@ -1452,8 +1459,10 @@ void GamepadInput::Run(std::stop_token stop) {
                                                        mouse_turns ? static_cast<float>(dy) : 0.0f,
                                                        right_stick.mouse_sensitivity, shaking)
                          : game_motion_now.stick == MotionStickMode::Turn
-                             ? motion.StepStickTurn(poll_ms / 1000.0f, gyro_x, gyro_y, shaking)
-                             : motion.Step(poll_ms / 1000.0f, gyro_x, gyro_y, shaking);
+                             ? motion.StepStickTurn(poll_ms / 1000.0f, gyro_x, gyro_y, shaking,
+                                                    game_motion_now.stick_sensitivity)
+                             : motion.Step(poll_ms / 1000.0f, gyro_x, gyro_y, shaking,
+                                           game_motion_now.stick_sensitivity);
             } else if (!motion_on) {
                 motion_rest_ms += poll_ms;
                 // A pad lying still on a table, now and then, so a game that reads it sees one.

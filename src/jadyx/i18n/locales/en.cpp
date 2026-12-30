@@ -1096,6 +1096,8 @@ const Catalog EnglishCatalog = MakeCatalog({
     {Text::GyroStickTurn, L"Turns it"},
     {Text::GyroStickLeanHint, L"It leans as far as you push the stick and lies flat again when you let go"},
     {Text::GyroStickTurnHint, L"For games with a cursor: hold the stick to move it, let go and it stays there"},
+    {Text::GyroSensitivityLeanHint, L"Higher: less stick or wheel travel leans it all the way. Lower: it leans less"},
+    {Text::GyroSensitivityTurnHint, L"How fast the stick turns it"},
     {Text::GyroShakeRow, L"Shake button"},
     {Text::GyroShakeStickClick, L"Press the gyro stick"},
     {Text::GyroShakeHint, L"With the gyro on, holding it shakes the controller; the game does not see it"},

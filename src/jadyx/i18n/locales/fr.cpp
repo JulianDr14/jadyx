@@ -1096,6 +1096,8 @@ const Catalog FrenchCatalog = MakeCatalog({
     {Text::GyroStickTurn, L"La tourne"},
     {Text::GyroStickLeanHint, L"Elle s'incline autant que vous poussez le stick et revient à plat quand vous le lâchez"},
     {Text::GyroStickTurnHint, L"Pour les jeux avec un curseur : maintenez le stick pour le déplacer, lâchez-le et il reste là"},
+    {Text::GyroSensitivityLeanHint, L"Plus haute : moins de course du stick ou du volant suffit à l'incliner à fond. Plus basse : elle s'incline moins"},
+    {Text::GyroSensitivityTurnHint, L"La vitesse à laquelle le stick la tourne"},
     {Text::GyroShakeRow, L"Bouton de secousse"},
     {Text::GyroShakeStickClick, L"Appuyer sur le stick du gyro"},
     {Text::GyroShakeHint, L"Avec le gyro activé, le maintenir secoue la manette ; le jeu ne le voit pas"},

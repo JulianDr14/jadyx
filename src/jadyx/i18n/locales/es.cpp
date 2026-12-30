@@ -1096,6 +1096,8 @@ const Catalog SpanishCatalog = MakeCatalog({
     {Text::GyroStickTurn, L"Lo gira"},
     {Text::GyroStickLeanHint, L"Se inclina tanto como empujes el stick y vuelve a quedar plano al soltarlo"},
     {Text::GyroStickTurnHint, L"Para juegos con cursor: mantén el stick para moverlo; al soltarlo se queda ahí"},
+    {Text::GyroSensitivityLeanHint, L"Más alta: con menos recorrido del stick o del volante se inclina del todo. Más baja: se inclina menos"},
+    {Text::GyroSensitivityTurnHint, L"Lo rápido que el stick lo gira"},
     {Text::GyroShakeRow, L"Botón para agitar"},
     {Text::GyroShakeStickClick, L"Pulsar el stick del giroscopio"},
     {Text::GyroShakeHint, L"Con el giroscopio activo, mantenerlo agita el mando; el juego no lo ve"},
