@@ -1558,6 +1558,20 @@ bool IsSubresource(const ImageInfo& candidate, const ImageBase& image, GPUVAddr 
         .has_value();
 }
 
+RelaxedOptions AliasOptions(const ImageInfo& lhs, const ImageInfo& rhs) noexcept {
+    constexpr auto options = RelaxedOptions::Size | RelaxedOptions::Format;
+    // Games resolve a multisampled target themselves through a texture of its samples, which holds
+    // every sample of its pixels.
+    const auto [samples_x, samples_y] =
+        SamplesLog2(static_cast<int>((std::max)(lhs.num_samples, rhs.num_samples)));
+    const Extent3D& texture_size = lhs.num_samples == 1 ? lhs.size : rhs.size;
+    const bool shares_samples =
+        (lhs.num_samples == 1) != (rhs.num_samples == 1) && lhs.type == ImageType::e2D &&
+        lhs.format == rhs.format && GetFormatType(lhs.format) == SurfaceType::ColorTexture &&
+        texture_size.width % (1u << samples_x) == 0 && texture_size.height % (1u << samples_y) == 0;
+    return shares_samples ? options | RelaxedOptions::Samples : options;
+}
+
 bool IsSubCopy(const ImageInfo& candidate, const ImageBase& image, GPUVAddr candidate_addr) {
     const std::optional<SubresourceBase> base = image.TryFindBase(candidate_addr);
     if (!base) {
