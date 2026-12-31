@@ -1606,6 +1606,7 @@ void TextureCache<P>::RefreshContents(Image& image, ImageId image_id) {
             static_cast<u32>(image.flags)));
     }
     image.flags &= ~ImageFlagBits::CpuModified;
+    image.load_tick = modification_tick;
 
     TrackImage(image, image_id);
 
@@ -2199,7 +2200,7 @@ ImageId TextureCache<P>::JoinImages(const ImageInfo& info, GPUVAddr gpu_addr, DA
             join_copies_to_do.emplace_back(JoinCopy{false, overlap_id});
             return;
         }
-        constexpr auto options = RelaxedOptions::Size | RelaxedOptions::Format;
+        const auto options = AliasOptions(new_info, overlap.info);
         const ImageBase new_image_base(new_info, gpu_addr, cpu_addr);
         if (IsSubresource(new_info, overlap, gpu_addr, options, broken_views, native_bgr)) {
             join_left_aliased_ids.push_back(overlap_id);
@@ -2429,9 +2430,6 @@ ImageId TextureCache<P>::JoinImages(const ImageInfo& info, GPUVAddr gpu_addr, DA
         Image& overlap = slot_images[copy_object.id];
         if (copy_object.is_alias) {
             if (!overlap.IsSafeGpuCopy()) {
-                continue;
-            }
-            if (overlap.info.num_samples != new_image.info.num_samples) {
                 continue;
             }
             const auto alias_pointer = join_alias_indices.find(copy_object.id);
@@ -3693,6 +3691,12 @@ void TextureCache<P>::SynchronizeAliases(ImageId image_id) {
     for (const AliasedImage& aliased : image.aliased_images) {
         ImageBase& aliased_image = slot_images[aliased.id];
         if (image.modification_tick < aliased_image.modification_tick) {
+            // The CPU wrote over that render, and this image has loaded what it wrote.
+            if (image.info.num_samples != aliased_image.info.num_samples &&
+                True(aliased_image.flags & ImageFlagBits::CpuModified) &&
+                image.load_tick >= aliased_image.modification_tick) {
+                continue;
+            }
             most_recent_tick = (std::max)(most_recent_tick, aliased_image.modification_tick);
             aliased_images.push_back(&aliased);
             any_rescaled |= True(aliased_image.flags & ImageFlagBits::Rescaled);
@@ -3812,6 +3816,9 @@ void TextureCache<P>::CopyImage(ImageId dst_id, ImageId src_id, std::vector<Imag
     const auto dst_format_type = GetFormatType(dst.info.format);
     const auto src_format_type = GetFormatType(src.info.format);
     if (src_format_type == dst_format_type) {
+        if (src.info.num_samples != dst.info.num_samples) {
+            return runtime.CopyImageMSAA(dst, src, copies);
+        }
         if constexpr (HAS_EMULATED_COPIES) {
             if (!runtime.CanImageBeCopied(dst, src)) {
                 return runtime.EmulateCopyImage(dst, src, copies);
